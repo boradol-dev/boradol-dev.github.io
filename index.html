@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>내 데이터 관리</title>
+  <title>코바늘 인형(아미구루미) 도안 목록 | 서술형 도안 데이터 관리</title>
+  <meta name="description" content="코바늘 인형(아미구루미) 도안을 관리하고 예상도와 연결도를 확인하는 웹 애플리케이션입니다.">
   <link rel="stylesheet" href="style.css">
 
   <script src="three.min.js"></script>
@@ -32,7 +33,7 @@
   <header>
     <div class="header-left">
       <button class="btn-hamburger" onclick="toggleDrawer()">☰</button>
-      <h1>코바늘 인형 도안 목록</h1>
+      <h1>코바늘인형(아미구루미) 도안 목록</h1>
     </div>
     <button class="btn-refresh" onclick="loadFileList()">🔄 새로고침</button>
   </header>
@@ -45,9 +46,9 @@
       <button class="btn-hamburger" onclick="toggleDrawer()">✕</button>
     </div>
     <ul class="drawer-menu">
-      <li><button onclick="openEditor()">✏️ 새 데이터 작성</button></li>
+      <li><button onclick="openEditor()">✏️ 새 도안 작성</button></li>
       <li><button onclick="triggerImport()">📂 로컬 파일 불러오기</button></li>
-      <li><button onclick="saveCurrentData()">💾 현재 데이터 JSON 저장</button></li>
+      <li><button onclick="saveCurrentData()">💾 현재 도안 JSON 저장</button></li>
     </ul>
   </nav>
 
@@ -82,7 +83,7 @@
   <div class="modal" id="editorModal">
     <div class="modal-header">
       <button class="btn-hamburger" onclick="closeEditor()">←</button>
-      <span class="modal-title" id="modalTitle">데이터 편집</span>
+      <span class="modal-title" id="modalTitle">도안 편집</span>
       <button class="btn-action" onclick="saveCurrentData()">💾 저장</button>
     </div>
     <div class="modal-body">
