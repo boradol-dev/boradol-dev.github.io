@@ -1,4 +1,4 @@
 {
   "updatedAt": "2026-12-01T05:22:05.878Z",
-  "content": "head\n\nR1: MR 6 = 6\nR2: inc 6 = 12\nR3: (sc, inc)*2 +[ear:a], (sc, inc)*2 +[ear:b], (sc, inc)*2 = 18\nR4: (sc, inc, sc)*6 = 24\nR5: sc 8 +[eye:a], sc 8 +[eye:b], sc 8 = 24\nR6-R9: sc 24 = 24\nR10: (sc, dec, sc)*6 = 18\nR11: (sc, dec)*6 = 12\nR12: dec 6 CLS +[body] = 6"
+  "content": "head\n\nR1: MR 6 = 6\nR2: inc 6 = 12\nR3: (sc, inc)*2 +[ear:a], (sc, inc)*2 +[ear:b], (sc, inc)*2 = 18\nR4: (sc, inc, sc)*6 = 24\nR5: sc 10 +[eye:a], sc 4 +[eye:b], sc 10 = 24\nR6-R9: sc 24 = 24\nR10: (sc, dec, sc)*6 = 18\nR11: (sc, dec)*6 = 12\nR12: dec 2 +[body] dec 2 +[body] dec 2 +[body] = 6"
 }

@@ -32,7 +32,7 @@
   <header>
     <div class="header-left">
       <button class="btn-hamburger" onclick="toggleDrawer()">☰</button>
-      <h1>파일 목록</h1>
+      <h1>코바늘 인형 도안 목록</h1>
     </div>
     <button class="btn-refresh" onclick="loadFileList()">🔄 새로고침</button>
   </header>
@@ -108,8 +108,8 @@
     const assemblyTreeBuilder = new AssemblyTreeBuilder();
     const assembler = new Assembler();
 
-    const renderer2 = new ThreeJsRenderer( document.getElementById( "viewer2" ) );
     const renderer = new ThreeJsMeshRenderer( document.getElementById( "viewer" ) );
+    const renderer2 = new ThreeJsRenderer( document.getElementById( "viewer2" ) );
 
     let currentViewData = {
       fileName: '',
@@ -123,24 +123,20 @@
       document.getElementById('backdrop').classList.toggle('open');
     }
 
-    // 2. 서버의 data/ 폴더에서 JSON 목록 불러오기
+    // 2. 서버의 data/폴더에 있는 JSON 목록 불러오기
     async function loadFileList() {
       const listEl = document.getElementById('fileList');
       listEl.innerHTML = '<div class="empty-msg">불러오는 중...</div>';
 
       try {
-        const res = await fetch('./data/?t=' + Date.now());
-        if (!res.ok) throw new Error('폴더 접근 실패');
+        // 1. 폴더 경로 대신 index.json 파일을 직접 요청
+        const res = await fetch('./index/index.json?t=' + Date.now());
+        if (!res.ok) throw new Error('목록 파일 접근 실패');
         
-        const html = await res.text();
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        
-        const jsonFiles = Array.from(doc.querySelectorAll('a'))
-          .map(a => a.getAttribute('href'))
-          .filter(href => href && href.endsWith('.json'))
-          .map(href => decodeURIComponent(href.split('/').pop()));
+        // 2. HTML 파싱 대신 JSON 배열로 바로 변환
+        const jsonFiles = await res.json();
 
-        if (jsonFiles.length === 0) {
+        if (!Array.isArray(jsonFiles) || jsonFiles.length === 0) {
           listEl.innerHTML = '<div class="empty-msg">저장된 파일이 없습니다.<br>좌측 상단 ☰ 메뉴에서 새 데이터를 작성해 보세요.</div>';
           return;
         }
@@ -159,9 +155,11 @@
           listEl.appendChild(item);
         });
       } catch (err) {
-        listEl.innerHTML = '<div class="empty-msg">data 폴더를 읽을 수 없습니다.<br>서버에 data 폴더가 생성되어 있는지 확인하세요.</div>';
+        console.error(err);
+        listEl.innerHTML = '<div class="empty-msg">목록(index.json)을 읽을 수 없습니다.<br>서버에 파일이 정상적으로 업로드되어 있는지 확인하세요.</div>';
       }
     }
+
 
     // 3. 목록에서 파일 클릭 시 서버에서 읽어와 뷰(View) 화면 열기
     async function openFileFromServer(fullFileName, displayName) {
@@ -222,14 +220,8 @@
           console.log(JSON.stringify(mst, null, 2));
           const dat = assembler.assemble(mst, parts);
           // console.log(JSON.stringify(dat, null, 2));
-
-          // for(const pt of parts) {
-          //   ass.build(mesh, pt)
-          // }
-          // console.log(JSON.stringify(parts, null, 2));
-
-          renderer.render( dat );
           renderer2.render( dat );
+          renderer.render( dat );          
         } else {
           // 파치인 경우
           const graph = graphBuilder.build(ast);
@@ -241,8 +233,9 @@
           const mesh = meshBuilder.build(relaxer);
           // console.log(JSON.stringify(mesh, null, 2));
 
-          renderer.render( mesh );
           renderer2.render( mesh );
+          renderer.render( mesh );
+          
         }
       } catch (error) {
         console.warn('토큰 생성중 오류 발생 (무시하고 진행):', error);

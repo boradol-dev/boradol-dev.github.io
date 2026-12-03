@@ -1,4 +1,4 @@
 {
   "updatedAt": "2026-12-01T02:06:36.795Z",
-  "content": "arm\n@mount R3\nR1: [black] MR 4 = 4\nR2: inc 4 = 8\nR3: sc 8 = 8\nR4: dec 4 CLS = 4"
+  "content": "eye\n@mount R1\nR1: [black] MR 4 = 4"
 }

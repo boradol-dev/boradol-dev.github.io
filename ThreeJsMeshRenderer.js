@@ -5,22 +5,12 @@ class ThreeJsMeshRenderer {
         this.scene.background = new THREE.Color( 0xcccccc );
 
         // 1. 부모(container)의 실제 가로/세로 크기 가져오기
-        const width = this.container.clientWidth;
-        const height = this.container.clientHeight;
-
-        const loader = new THREE.TextureLoader();
-
-        // loader.load('고구마.jpg', (texture) => {
-        //     // 최신 Three.js에서 원본 이미지 색상이 물빠져 보이지 않도록 색 공간 설정
-        //     texture.colorSpace = THREE.SRGBColorSpace;
-            
-        //     this.scene.background = texture;
-        // });
-
+        const width = this.container.clientWidth || 100;
+        const height = this.container.clientHeight || 100;
 
         this.camera = new THREE.PerspectiveCamera(
                 60,
-                width / width,
+                width / height,
                 1,
                 10000
             );
@@ -74,7 +64,7 @@ class ThreeJsMeshRenderer {
         // 여전히 숨겨진 상태(0)라면 업데이트 생략
         if (width === 0 || height === 0) return;
 
-        this.camera.aspect = width / width;
+        this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(width, width);
     }
