@@ -29,4 +29,4 @@ R5: (sc 1, dec 1) x 6 = 12
 * **Deployment:** GitHub Pages
 
 ---
-*Created by 보라돌 (@bordol-dev)*
+*Created by 보라돌 (@boradol-dev)*
