@@ -204,7 +204,7 @@
         //console.log(JSON.stringify(tokens, null, 2));
 
         const ast = parser.parse(tokens);
-        console.log(JSON.stringify(ast, null, 2));
+        // console.log(JSON.stringify(ast, null, 2));
         if(ast.rounds.length==0) {
         //   // 도형인 경우
           let mesh = await openPartFromServer(ast.part+".json", ast.part)
@@ -217,7 +217,7 @@
           }
 
           const mst = assemblyTreeBuilder.build(parts);
-          console.log(JSON.stringify(mst, null, 2));
+          // console.log(JSON.stringify(mst, null, 2));
           const dat = assembler.assemble(mst, parts);
           // console.log(JSON.stringify(dat, null, 2));
           renderer2.render( dat );
