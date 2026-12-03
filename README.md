@@ -2,7 +2,7 @@
 
 코바늘 서술형 도안(`R1: MR 6 = 6, R2: inc 6 = 12` 등)을 입력하면, 텍스트를 파싱하여 **Three.js 기반의 3D 입체 도형**으로 시각화해 주는 웹 시뮬레이터입니다.
 
-🔗 **Live Demo:** https://github.io
+🔗 **Live Demo:** https://boradol-dev.github.io
 
 ---
 
