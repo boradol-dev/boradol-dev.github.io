@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>내 데이터 관리</title>
+  <link rel="stylesheet" href="style.css">
+
+  <script src="three.min.js"></script>
+  <script src="OrbitControls.js"></script>
+
+  <script src="AmiTokenizer.js"></script>
+  <script src="AmiParser.js"></script>
+  <script src="StitchGraphBuilder.js"></script>
+  <script src="StitchGeometryBuilder.js"></script>
+  <script src="StitchGeometryRelaxer.js"></script>
+  <script src="TopologyMeshBuilder.js"></script>
+  <script src="ThreeJsRenderer.js"></script>
+  <script src="ThreeJsMeshRenderer.js"></script>
+  <script src="AssemblyTreeBuilder.js"></script>
+  <script src="AssemblyBuilder.js"></script>
+  <script src="RotationHelper.js"></script>
+  <script src="AttachmentNormalBuilder.js"></script>
+  <script src="PartMountInfoBuilder.js"></script>
+
+  <script src="Assembler.js"></script>
+  
+</head>
+<body>
+
+  <!-- 상단 헤더 -->
+  <header>
+    <div class="header-left">
+      <button class="btn-hamburger" onclick="toggleDrawer()">☰</button>
+      <h1>파일 목록</h1>
+    </div>
+    <button class="btn-refresh" onclick="loadFileList()">🔄 새로고침</button>
+  </header>
+
+  <!-- 햄버거 사이드 메뉴 -->
+  <div class="drawer-backdrop" id="backdrop" onclick="toggleDrawer()"></div>
+  <nav class="drawer" id="drawer">
+    <div class="drawer-header">
+      <span>메뉴</span>
+      <button class="btn-hamburger" onclick="toggleDrawer()">✕</button>
+    </div>
+    <ul class="drawer-menu">
+      <li><button onclick="openEditor()">✏️ 새 데이터 작성</button></li>
+      <li><button onclick="triggerImport()">📂 로컬 파일 불러오기</button></li>
+      <li><button onclick="saveCurrentData()">💾 현재 데이터 JSON 저장</button></li>
+    </ul>
+  </nav>
+
+  <!-- 메인 파일 목록 영역 -->
+  <main>
+    <div class="file-list" id="fileList">
+      <div class="empty-msg">목록을 불러오는 중...</div>
+    </div>
+  </main>
+
+  <!-- 숨겨진 파일 입력창 (불러오기용) -->
+  <input type="file" id="fileInput" accept=".json" style="display: none;">
+
+  <!-- 1단계: 읽기 전용 뷰(View) 모달 -->
+  <div class="modal" id="viewerModal">
+    <div class="modal-header">
+      <button class="btn-hamburger" onclick="closeViewer()">←</button>
+      <span class="modal-title" id="viewTitle">파일 제목</span>
+      <button class="btn-action btn-edit" onclick="switchToEditMode()">✏️ 수정</button>
+    </div>
+    <div class="modal-body">
+      <div class="view-meta" id="viewMeta">수정일: -</div>
+      <div class="view-content" id="viewContent"></div>
+      <p>예상도</p>
+      <div id="viewer" style="flex: 1;"></div>
+      <p>연결도</p>
+      <div id="viewer2" style="flex: 1;"></div>
+    </div>
+  </div>
+
+  <!-- 2단계: 작성 및 수정 에디터(Edit) 모달 -->
+  <div class="modal" id="editorModal">
+    <div class="modal-header">
+      <button class="btn-hamburger" onclick="closeEditor()">←</button>
+      <span class="modal-title" id="modalTitle">데이터 편집</span>
+      <button class="btn-action" onclick="saveCurrentData()">💾 저장</button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <label>파일명 (확장자 제외)</label>
+        <input type="text" class="form-input" id="inputFileName" placeholder="예: 메모_20261201">
+      </div>
+      <div style="flex: 1; display: flex; flex-direction: column;">
+        <label>내용</label>
+        <textarea id="inputContent" placeholder="여기에 내용을 입력하세요..."></textarea>
+      </div>
+    </div>
+  </div>
+
+    <script>
+    const tokenizer = new AmiTokenizer();
+    const parser = new AmiParser();
+    const graphBuilder = new StitchGraphBuilder();
+    const geometryBuilder = new StitchGeometryBuilder();
+    const geometryRelaxer = new StitchGeometryRelaxer();
+    const meshBuilder = new TopologyMeshBuilder();
+
+    const assemblyTreeBuilder = new AssemblyTreeBuilder();
+    const assembler = new Assembler();
+
+    const renderer2 = new ThreeJsRenderer( document.getElementById( "viewer2" ) );
+    const renderer = new ThreeJsMeshRenderer( document.getElementById( "viewer" ) );
+
+    let currentViewData = {
+      fileName: '',
+      content: '',
+      updatedAt: ''
+    };
+
+    // 1. 햄버거 메뉴 열기/닫기
+    function toggleDrawer() {
+      document.getElementById('drawer').classList.toggle('open');
+      document.getElementById('backdrop').classList.toggle('open');
+    }
+
+    // 2. 서버의 data/ 폴더에서 JSON 목록 불러오기
+    async function loadFileList() {
+      const listEl = document.getElementById('fileList');
+      listEl.innerHTML = '<div class="empty-msg">불러오는 중...</div>';
+
+      try {
+        const res = await fetch('./data/?t=' + Date.now());
+        if (!res.ok) throw new Error('폴더 접근 실패');
+        
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        
+        const jsonFiles = Array.from(doc.querySelectorAll('a'))
+          .map(a => a.getAttribute('href'))
+          .filter(href => href && href.endsWith('.json'))
+          .map(href => decodeURIComponent(href.split('/').pop()));
+
+        if (jsonFiles.length === 0) {
+          listEl.innerHTML = '<div class="empty-msg">저장된 파일이 없습니다.<br>좌측 상단 ☰ 메뉴에서 새 데이터를 작성해 보세요.</div>';
+          return;
+        }
+
+        listEl.innerHTML = '';
+        jsonFiles.forEach(fullFileName => {
+          const displayName = fullFileName.replace(/\.json$/i, '');
+          
+          const item = document.createElement('div');
+          item.className = 'file-item';
+          item.innerHTML = `
+            <span class="file-name">📄 ${displayName}</span>
+            <span class="file-arrow">〉</span>
+          `;
+          item.onclick = () => openFileFromServer(fullFileName, displayName);
+          listEl.appendChild(item);
+        });
+      } catch (err) {
+        listEl.innerHTML = '<div class="empty-msg">data 폴더를 읽을 수 없습니다.<br>서버에 data 폴더가 생성되어 있는지 확인하세요.</div>';
+      }
+    }
+
+    // 3. 목록에서 파일 클릭 시 서버에서 읽어와 뷰(View) 화면 열기
+    async function openFileFromServer(fullFileName, displayName) {
+      try {
+        const res = await fetch(`./data/${encodeURIComponent(fullFileName)}?t=${Date.now()}`);
+        const data = await res.json();
+        const textContent = data.content !== undefined ? data.content : JSON.stringify(data, null, 2);
+        openViewer(displayName, textContent, data.updatedAt);
+      } catch (err) {
+        alert('파일을 여는 중 오류가 발생했습니다.');
+      }
+    }
+    
+    async function openPartFromServer(fullFileName, displayName) {
+      try {
+        const res = await fetch(`./data/${encodeURIComponent(fullFileName)}?t=${Date.now()}`);
+        const data = await res.json();
+        const textContent = data.content !== undefined ? data.content : JSON.stringify(data, null, 2);
+        return openPart(displayName, textContent, data.updatedAt);
+      } catch (err) {
+        alert('파일을 여는 중 오류가 발생했습니다.');
+      }
+    }
+
+    // 4. 뷰(View) 화면 제어
+    async function openViewer(fileName, content, updatedAt = '') {
+      currentViewData = { fileName, content, updatedAt };
+      
+      document.getElementById('viewTitle').textContent = fileName;
+      document.getElementById('viewContent').textContent = content || '(내용 없음)';
+      
+      if (updatedAt) {
+        const dateStr = new Date(updatedAt).toLocaleString('ko-KR');
+        document.getElementById('viewMeta').textContent = `마지막 저장: ${dateStr}`;
+      } else {
+        document.getElementById('viewMeta').textContent = '저장 시간 정보 없음';
+      }
+      
+      // 토큰 검증
+      try {
+        const tokens = tokenizer.tokenize(content);
+        //console.log(JSON.stringify(tokens, null, 2));
+
+        const ast = parser.parse(tokens);
+        console.log(JSON.stringify(ast, null, 2));
+        if(ast.rounds.length==0) {
+        //   // 도형인 경우
+          let mesh = await openPartFromServer(ast.part+".json", ast.part)
+          const parts = [mesh];
+          for(const partNm of ast.parts) {
+            const pt = await openPartFromServer(partNm+".json", partNm)
+            if(!!pt) {
+              parts.push(pt);
+            }
+          }
+
+          const mst = assemblyTreeBuilder.build(parts);
+          console.log(JSON.stringify(mst, null, 2));
+          const dat = assembler.assemble(mst, parts);
+          // console.log(JSON.stringify(dat, null, 2));
+
+          // for(const pt of parts) {
+          //   ass.build(mesh, pt)
+          // }
+          // console.log(JSON.stringify(parts, null, 2));
+
+          renderer.render( dat );
+          renderer2.render( dat );
+        } else {
+          // 파치인 경우
+          const graph = graphBuilder.build(ast);
+          // console.log(JSON.stringify(graph, null, 2));
+          const geometry = geometryBuilder.build(graph);
+          // console.log(JSON.stringify(geometry, null, 2));
+          const relaxer = geometryRelaxer.build(geometry);
+
+          const mesh = meshBuilder.build(relaxer);
+          // console.log(JSON.stringify(mesh, null, 2));
+
+          renderer.render( mesh );
+          renderer2.render( mesh );
+        }
+      } catch (error) {
+        console.warn('토큰 생성중 오류 발생 (무시하고 진행):', error);
+      }
+
+
+      document.getElementById('viewerModal').classList.add('open');
+    }
+
+    function openPart(fileName, content, updatedAt = '') {
+      currentViewData = { fileName, content, updatedAt };
+      
+      // 토큰 검증
+      try {
+        const tokens = tokenizer.tokenize(content);
+        //console.log(JSON.stringify(tokens, null, 2));
+
+        const ast = parser.parse(tokens);
+        // console.log(JSON.stringify(ast, null, 2));
+        if(ast.rounds.length==0) {
+          // 도형인 경우
+          // openPartFromServer(ast.part+".json", ast.part)
+        } else {
+          // 파치인 경우
+          const graph = graphBuilder.build(ast);
+          // console.log(JSON.stringify(graph, null, 2));
+          const geometry = geometryBuilder.build(graph);
+          // console.log(JSON.stringify(geometry, null, 2));
+          const relaxer = geometryRelaxer.build(geometry);
+
+          const mesh = meshBuilder.build(relaxer);
+          // console.log(JSON.stringify(mesh, null, 2));
+
+          // renderer.render( mesh );
+          return mesh;
+        }
+      } catch (error) {
+        console.warn('토큰 생성중 오류 발생 (무시하고 진행):', error);
+      }
+
+    }
+
+    function closeViewer() {
+      document.getElementById('viewerModal').classList.remove('open');
+    }
+
+    // 뷰 화면에서 [✏️ 수정] 버튼 클릭 시 에디터로 전환
+    function switchToEditMode() {
+      openEditor(currentViewData.fileName, currentViewData.content);
+    }
+
+    // 5. 에디터(Edit) 화면 제어
+    function openEditor(fileName = '', content = '') {
+      if (document.getElementById('drawer').classList.contains('open')) {
+        toggleDrawer();
+      }
+      document.getElementById('inputFileName').value = fileName || `data_${Date.now()}`;
+      document.getElementById('inputContent').value = content;
+      document.getElementById('modalTitle').textContent = fileName ? '데이터 수정' : '새 데이터 작성';
+      document.getElementById('editorModal').classList.add('open');
+    }
+
+    function closeEditor() {
+      document.getElementById('editorModal').classList.remove('open');
+    }
+
+    // 6. JSON 파일로 다운로드(저장)
+    function saveCurrentData() {
+      if (document.getElementById('drawer').classList.contains('open')) {
+        toggleDrawer();
+      }
+
+      const rawName = document.getElementById('inputFileName').value.trim();
+      const content = document.getElementById('inputContent').value;
+
+      if (!rawName) {
+        alert('먼저 작성할 파일명을 입력해 주세요.');
+        openEditor();
+        return;
+      }
+
+      const fileName = rawName.endsWith('.json') ? rawName : `${rawName}.json`;
+      const nowIso = new Date().toISOString();
+      const jsonObj = {
+        updatedAt: nowIso,
+        content: content
+      };
+
+      const blob = new Blob([JSON.stringify(jsonObj, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      // 뷰어 화면이 열려있던 상태라면 수정된 내용으로 뷰어 텍스트도 즉시 갱신
+      if (document.getElementById('viewerModal').classList.contains('open')) {
+        openViewer(rawName.replace(/\.json$/i, ''), content, nowIso);
+      }
+      closeEditor();
+    }
+
+    // 7. 로컬 JSON 파일 직접 불러오기
+    function triggerImport() {
+      toggleDrawer();
+      document.getElementById('fileInput').click();
+    }
+
+    document.getElementById('fileInput').addEventListener('change', function(e) {
+      const file = e.target.files.item(0);
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const data = JSON.parse(evt.target.result);
+          const displayName = file.name.replace(/\.json$/i, '');
+          const textContent = data.content !== undefined ? data.content : JSON.stringify(data, null, 2);
+          openViewer(displayName, textContent, data.updatedAt);
+        } catch (err) {
+          alert('유효한 JSON 파일이 아닙니다.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    // 앱 시작 시 자동으로 파일 목록 로딩
+    window.addEventListener('DOMContentLoaded', loadFileList);
+  </script>
+</body>
+</html>

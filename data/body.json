@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-01T05:24:03.374Z",
+  "content": "body\n@mount R6\nR1: MR 6 = 6\nR2: inc 6 = 12\nR3: sc 4 +[foot:a] sc 4 +[foot:b] sc 4 = 12\nR4: sc 12 = 12\nR5: sc 4 +[arm:a] sc 4 +[arm:b] sc 4 = 12\nR6: (sc 2, dec)*3 = 9"
+}

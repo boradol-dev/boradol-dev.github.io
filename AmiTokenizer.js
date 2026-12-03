@@ -1,0 +1,176 @@
+class AmiTokenizer {
+    static KEYWORDS = new Set([
+        "CH",
+        "SK",
+        
+        "MR",
+        "SC",
+        "HDC",
+        "DC",
+        "TR",
+        "DTR",
+        "SLST",
+
+        "INC",
+        "DEC",
+
+        "BLO",
+        "FLO",
+
+        "BOB",
+        "POP",
+
+        "FO",
+        "CLS"
+    ]);
+
+    tokenize(text) {
+        const tokens = [];
+        let i = 0;
+
+        while (i < text.length) {
+            const ch = text[i];
+
+            // 공백
+            if (/\s/.test(ch)) {
+                i++;
+                continue;
+            }
+
+            // 붙임
+            let match = text.substring(i).match( /^@mount\s+R(\d+)/i );
+
+            if (match) {
+                tokens.push({
+                    type: "MOUNT",
+                    value: Number( match[1] )
+                });
+
+                i += match[0].length;
+                continue;
+            }
+
+            // R5-R9
+            match = text.substring(i).match(/^R(\d+)-R?(\d+)/i);
+            if (match) {
+                tokens.push({
+                    type: "ROUND_RANGE",
+                    start: Number(match[1]),
+                    end: Number(match[2])
+                });
+
+                i += match[0].length;
+                continue;
+            }
+
+            // R5
+            match = text.substring(i).match(/^R(\d+)/i);
+            if (match) {
+                tokens.push({
+                    type: "ROUND",
+                    value: Number(match[1])
+                });
+
+                i += match[0].length;
+                continue;
+            }
+
+            // +[eye]
+            match = text.substring(i).match(/^\+\[([^\]]+)\]/);
+            if (match) {
+                tokens.push({
+                    type: "ATTACH",
+                    value: match[1]
+                });
+
+                i += match[0].length;
+                continue;
+            }
+
+            // [white]
+            match = text.substring(i).match(/^\[([^\]]+)\]/);
+            if (match) {
+                tokens.push({
+                    type: "COLOR",
+                    value: match[1]
+                });
+
+                i += match[0].length;
+                continue;
+            }
+
+            // 숫자
+            match = text.substring(i).match(/^\d+/);
+            if (match) {
+                tokens.push({
+                    type: "NUMBER",
+                    value: Number(match[0])
+                });
+
+                i += match[0].length;
+                continue;
+            }
+
+            // 키워드 또는 IDENTIFIER
+            match = text.substring(i).match(/^[A-Za-z가-힣_][A-Za-z0-9가-힣_-]*/);
+            if (match) {
+                const word = match[0];
+                const upper = word.toUpperCase();
+
+                if (AmiTokenizer.KEYWORDS.has(upper)) {
+                    tokens.push({
+                        type: upper
+                    });
+                } else {
+                    tokens.push({
+                        type: "IDENTIFIER",
+                        value: word
+                    });
+                }
+
+                i += match[0].length;
+                continue;
+            }
+
+            switch (ch) {
+                case '(':
+                    tokens.push({ type: "LPAREN" });
+                    i++;
+                    continue;
+
+                case ')':
+                    tokens.push({ type: "RPAREN" });
+                    i++;
+                    continue;
+
+                case ',':
+                    tokens.push({ type: "COMMA" });
+                    i++;
+                    continue;
+
+                case '*':
+                    tokens.push({ type: "STAR" });
+                    i++;
+                    continue;
+
+                case ':':
+                    tokens.push({ type: "COLON" });
+                    i++;
+                    continue;
+
+                case '=':
+                    tokens.push({ type: "EQUAL" });
+                    i++;
+                    continue;
+            }
+
+            throw new Error(
+                `Unknown character '${ch}' at ${i}`
+            );
+        }
+
+        return tokens;
+    }
+}
+
+window.AmiTokenizer = AmiTokenizer;
