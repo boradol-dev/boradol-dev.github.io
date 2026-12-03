@@ -1,9 +1,11 @@
 [
   "고양이.json",
+  "고양이-s.json",
   "head.json",
   "body.json",
+  "body-s.json",
   "ear.json",
-  "eye.json",
+  "ear-s.json",
   "arm.json",
   "foot.json"
 ]
