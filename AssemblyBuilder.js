@@ -24,6 +24,15 @@ class AssemblyBuilder {
             mountInfo.mountCenter
         );
 
+        // 2. [여기에 삽입] 중심축(attachmentInfo.normal)을 기준으로 180도(Math.PI) 추가 회전합니다.
+        // (조건부로 돌리려면 if (needFlip) 등으로 감싸주세요)
+        rotationHelper.rotateGraphAroundAxis(
+            clonedGraph,
+            attachmentInfo.normal,   // 회전축 (이미 정렬되었으므로 normal을 축으로 사용)
+            Math.PI,                 // 180도 (라디안 값)
+            mountInfo.mountCenter    // 회전 중심점 (아직 translate 전이므로 mountCenter 기준)
+        );
+
         this.translate(
             clonedGraph,
             mountInfo.mountCenter,
