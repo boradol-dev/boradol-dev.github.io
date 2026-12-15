@@ -155,15 +155,123 @@ class ThreeJsMeshRenderer {
         const center = box.getCenter( new THREE.Vector3() );
 
         mesh.position.sub( center );
+        mesh.updateMatrixWorld( true );
 
         // 회전 중심 변경
         //this.controls.target.copy( center );
         this.controls.target.set( 0, 0, 0 );
 
+        this.renderDecals( mesh, meshData, center );
         this.controls.update();
     }
 
-    
+    renderDecals(mesh, meshData, center) {
+        if (!meshData.attachments || typeof THREE.DecalGeometry !== "function") {
+            return;
+        }
+
+        const vertexMap = new Map(
+            (meshData.vertices || []).map(
+                vertex => [ vertex.id, vertex ]
+            )
+        );
+
+        let partCenter = new THREE.Vector3();
+        let vertexCount = 0;
+
+        (meshData.vertices || []).forEach( vertex => {
+            partCenter.x += vertex.x;
+            partCenter.y += vertex.y;
+            partCenter.z += vertex.z;
+            vertexCount++;
+        });
+
+        if (vertexCount > 0) {
+            partCenter.divideScalar( vertexCount );
+        }
+
+        const textureLoader = new THREE.TextureLoader();
+        const textureCache = new Map();
+
+        meshData.attachments.forEach( attachment => {
+            const match = /^(.+\.png):([^:]+)$/.exec( attachment.id );
+
+            if (!match) {
+                return;
+            }
+
+            const fileName = match[1];
+            const anchorVertices = (attachment.stitchIds || [])
+                .map( stitchId => vertexMap.get( stitchId ) )
+                .filter( vertex => vertex );
+
+            if (anchorVertices.length === 0) {
+                return;
+            }
+
+            const anchorCenter = new THREE.Vector3();
+
+            anchorVertices.forEach( vertex => {
+                anchorCenter.x += vertex.x;
+                anchorCenter.y += vertex.y;
+                anchorCenter.z += vertex.z;
+            });
+
+            anchorCenter.divideScalar( anchorVertices.length );
+
+            let normal = anchorCenter.clone().sub( partCenter ).normalize();
+
+            if (!Number.isFinite(normal.x) || normal.lengthSq() === 0) {
+                normal = new THREE.Vector3(0, 0, 1);
+            }
+
+            const projectedPosition = anchorCenter.clone().sub( center ).add(
+                normal.clone().multiplyScalar( 2 )
+            );
+
+            const orientation = new THREE.Quaternion()
+                .setFromUnitVectors(
+                    new THREE.Vector3(0, 0, 1),
+                    normal
+                );
+            const euler = new THREE.Euler().setFromQuaternion( orientation );
+
+            const decalSize = new THREE.Vector3(24, 24, 8);
+            const decalGeometry = new THREE.DecalGeometry(
+                mesh,
+                projectedPosition,
+                euler,
+                decalSize
+            );
+
+            let texture = textureCache.get( fileName );
+
+            if (!texture) {
+                texture = textureLoader.load(
+                    `./images/${encodeURIComponent(fileName)}`
+                );
+                texture.colorSpace = THREE.SRGBColorSpace;
+                textureCache.set( fileName, texture );
+            }
+
+            const decalMaterial = new THREE.MeshStandardMaterial({
+                map: texture,
+                transparent: true,
+                alphaTest: 0.05,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+                polygonOffset: true,
+                polygonOffsetFactor: -4
+            });
+
+            const decalMesh = new THREE.Mesh(
+                decalGeometry,
+                decalMaterial
+            );
+
+            this.root.add( decalMesh );
+        });
+    }
 
     animate() {
         requestAnimationFrame( () => this.animate() );
