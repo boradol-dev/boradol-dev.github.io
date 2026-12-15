@@ -189,6 +189,40 @@ class StitchGraphBuilder {
                 }
                 break;
 
+            case "BOB":
+                for ( let i = 0; i < op.count; i++ ) {
+                    const parent = previousRound[ parentIndex++ ];
+
+                    if (!parent) {
+                        console.error(
+                            "BOB Parent Missing",
+                            {
+                                roundNumber,
+                                parentIndex,
+                                previousRound
+                            }
+                        );
+                        continue;
+                    }
+
+                    const stitch = this.createStitch(
+                        roundNumber,
+                        "BOB",
+                        [ parent.id ]
+                    );
+
+                    stitch.bubbleRadius = 8;
+
+                    graph.stitches.push( stitch );
+                    currentRound.push( stitch );
+                    graph.parentEdges.push({
+                        from: parent.id,
+                        to: stitch.id,
+                        type: "BOB"
+                    });
+                }
+                break;
+
             case "INC":
                 for ( let i = 0; i < op.count; i++ ) {
                     const parent = previousRound[ parentIndex++ ];

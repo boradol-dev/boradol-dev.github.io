@@ -161,8 +161,98 @@ class ThreeJsMeshRenderer {
         //this.controls.target.copy( center );
         this.controls.target.set( 0, 0, 0 );
 
+        this.renderBubbles( meshData, center );
         this.renderDecals( mesh, meshData, center );
         this.controls.update();
+    }
+
+    renderBubbles(meshData, center) {
+        if (!meshData.stitches) {
+            return;
+        }
+
+        const partCenter = this.getMeshCenter( meshData );
+        const colorMap = {
+            red: 0xe6194b,
+            orange: 0xf58231,
+            yellow: 0xffe119,
+            green: 0x3cb44b,
+            blue: 0x4363d8,
+            navy: 0x000075,
+            purple: 0x911eb4,
+            pink: 0xff69b4,
+            brown: 0x9a6324,
+            gray: 0x808080,
+            white: 0xffffff,
+            black: 0x111111
+        };
+
+        meshData.stitches.forEach( stitch => {
+            if (stitch.type !== "BOB") {
+                return;
+            }
+
+            const position = new THREE.Vector3(
+                stitch.x,
+                stitch.y,
+                stitch.z
+            );
+            const normal = position.clone()
+                .sub( partCenter )
+                .normalize();
+
+            if (normal.lengthSq() === 0) {
+                normal.set(0, 0, 1);
+            }
+
+            const hemisphere = new THREE.SphereGeometry(
+                stitch.bubbleRadius || 8,
+                24,
+                12,
+                0,
+                Math.PI * 2,
+                0,
+                Math.PI / 2
+            );
+
+            const orientation = new THREE.Quaternion()
+                .setFromUnitVectors(
+                    new THREE.Vector3(0, 1, 0),
+                    normal
+                );
+
+            const bubble = new THREE.Mesh(
+                hemisphere,
+                new THREE.MeshStandardMaterial({
+                    color: colorMap[stitch.color] || colorMap.white,
+                    roughness: 0.75,
+                    metalness: 0,
+                    side: THREE.DoubleSide
+                })
+            );
+
+            bubble.position.copy( position ).sub( center );
+            bubble.quaternion.copy( orientation );
+            this.root.add( bubble );
+        });
+    }
+
+    getMeshCenter(meshData) {
+        const stitches = meshData.stitches || [];
+
+        if (stitches.length === 0) {
+            return new THREE.Vector3();
+        }
+
+        const center = new THREE.Vector3();
+
+        stitches.forEach( stitch => {
+            center.x += stitch.x;
+            center.y += stitch.y;
+            center.z += stitch.z;
+        });
+
+        return center.divideScalar( stitches.length );
     }
 
     renderDecals(mesh, meshData, center) {
