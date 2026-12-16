@@ -1,4 +1,4 @@
 {
   "updatedAt": "2026-12-16T02:45:30.000Z",
-  "content": "leg\n@mount R6\nR1: MR 12 = 12\nR2-R5: sc 12 = 12\nR6: (sc 2, dec)*3 = 9\nR7: (sc, dec)*3 = 6"
+  "content": "leg\n@mount R7\nR1: MR 12 = 12\nR2-R5: sc 12 = 12\nR6: (sc 2, dec)*3 = 9\nR7: (sc, dec)*3 = 6"
 }

@@ -112,11 +112,7 @@ const stitchById = new Map(
 );
 assert.ok(graph.rounds[0].stitchIds
     .map(id => stitchById.get(id))
-    .every(stitch =>
-        !stitch.fixed &&
-        stitch.inflationWeight > 0 &&
-        stitch.inflationWeight < 1
-    ));
+    .every(stitch => !stitch.fixed && stitch.inflationWeight === undefined));
 const chainAnchorIds = new Set(graph.joinFoundation.anchors.chain);
 for (const edge of graph.parentEdges) {
     if (edge.type !== "JLEG" || !chainAnchorIds.has(edge.from)) {
@@ -133,6 +129,17 @@ for (const edge of graph.parentEdges) {
 
 const mesh = new TopologyMeshBuilder().build(graph);
 assert.ok(mesh.triangles.length > 0);
+const vertexIndexById = new Map(
+    mesh.vertices.map((vertex, index) => [vertex.id, index])
+);
+const vertexWeights =
+    new StitchStuffingInflator().createVertexWeights(
+        mesh,
+        vertexIndexById
+    );
+assert.ok(graph.rounds[0].stitchIds
+    .map(id => vertexWeights[vertexIndexById.get(id)])
+    .every(weight => weight === 1));
 const vertexIds = new Set(mesh.vertices.map(vertex => vertex.id));
 for (const triangle of mesh.triangles) {
     assert.equal(triangle.length, 3);

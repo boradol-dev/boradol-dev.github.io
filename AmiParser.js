@@ -47,6 +47,10 @@ class AmiParser {
             throw new Error("Part name expected");
         }
 
+        if (this.current()?.type === "PART_START") {
+            return this.parseProject(document);
+        }
+
         if ( this.current()?.type === "IDENTIFIER" ) {
             // 도형 추가
             while ( this.current()?.type === "IDENTIFIER" ) {
@@ -89,29 +93,271 @@ class AmiParser {
 
         this.validateJoin(document);
 
-        // 1. 첫 라운드에 MR이 있으면 0라운드(START) 추가
-        if (document.rounds.length > 0 && this.hasOperation(document.rounds[0].operations, "MR")) {
+        this.normalizeRounds(document.rounds);
+
+        return document;
+    }
+
+    parseProject(document) {
+        document.projectParts = [];
+
+        while (this.current()) {
+            if (this.current().type !== "PART_START") {
+                throw new Error(
+                    `Expected '@part' but got '${this.current().type}'`
+                );
+            }
+
+            const name = this.advance().value;
+            document.projectParts.push(this.parseProjectPart(name));
+        }
+
+        if (document.projectParts.length === 0) {
+            throw new Error("A project must contain at least one @part");
+        }
+
+        const partNames = document.projectParts.map(part => part.part);
+        if (new Set(partNames).size !== partNames.length) {
+            throw new Error("Project part names must be unique");
+        }
+        this.validateProjectAttachments(document.projectParts);
+
+        return document;
+    }
+
+    parseProjectPart(name) {
+        const part = {
+            part: name,
+            mount: null,
+            join: null,
+            joinLegs: null,
+            legBranches: [],
+            rounds: []
+        };
+
+        while (this.current() && this.current().type !== "PART_END") {
+            const token = this.current();
+
+            if (token.type === "PART_START") {
+                throw new Error("Nested @part sections are not allowed");
+            }
+
+            if (token.type === "LEG_START") {
+                if (part.joinLegs || part.rounds.length > 0) {
+                    throw new Error(
+                        "@leg branches must appear before @join-legs and the body rounds"
+                    );
+                }
+                part.legBranches.push(
+                    this.parseLegBranch(this.advance().value)
+                );
+                continue;
+            }
+
+            if (token.type === "JOIN_LEGS") {
+                if (part.joinLegs || part.rounds.length > 0) {
+                    throw new Error(
+                        "@join-legs must appear once before the body rounds"
+                    );
+                }
+
+                part.joinLegs = this.advance().value;
+                continue;
+            }
+
+            if (token.type === "ROUND" || token.type === "ROUND_RANGE") {
+                part.rounds.push(this.parseRound());
+                continue;
+            }
+
+            if (token.type === "MOUNT") {
+                if (part.mount) {
+                    throw new Error("Only one @mount is allowed per @part");
+                }
+
+                part.mount = {
+                    round: this.advance().value
+                };
+                continue;
+            }
+
+            if (token.type === "JOIN_FOUNDATION") {
+                if (part.rounds.length > 0 || part.join) {
+                    throw new Error(
+                        "@join must appear once before the first round"
+                    );
+                }
+
+                part.join = this.advance().value;
+                continue;
+            }
+
+            throw new Error(
+                `Unexpected token '${token.type}' in @part ${name}`
+            );
+        }
+
+        if (!this.match("PART_END")) {
+            throw new Error(`Missing @endpart for @part ${name}`);
+        }
+        if (part.rounds.length === 0 && part.legBranches.length === 0) {
+            throw new Error(`@part ${name} must contain rounds`);
+        }
+
+        if (part.legBranches.length > 0 || part.joinLegs) {
+            this.validateJoinedLegPart(part);
+        }
+        if (part.join) {
+            this.validateJoin(part);
+        }
+
+        for (const branch of part.legBranches) {
+            this.normalizeRounds(branch.rounds);
+        }
+        this.normalizeRounds(part.rounds);
+
+        return part;
+    }
+
+    validateProjectAttachments(parts) {
+        const partNames = new Set(parts.map(part => part.part));
+        const visitOperations = operations => {
+            for (const operation of operations) {
+                if (operation.type === "GROUP") {
+                    visitOperations(operation.operations);
+                    continue;
+                }
+                if (operation.type !== "ATTACH") {
+                    continue;
+                }
+
+                const childPart = operation.value.split(":")[0];
+                if (/\.(png|jpe?g|webp)$/i.test(childPart)) {
+                    continue;
+                }
+                if (!partNames.has(childPart)) {
+                    throw new Error(
+                        `Attachment '${operation.value}' references missing @part '${childPart}'`
+                    );
+                }
+            }
+        };
+
+        for (const part of parts) {
+            for (const round of part.rounds) {
+                visitOperations(round.operations);
+            }
+            for (const branch of part.legBranches) {
+                for (const round of branch.rounds) {
+                    visitOperations(round.operations);
+                }
+            }
+        }
+    }
+
+    parseLegBranch(name) {
+        const branch = {
+            name,
+            rounds: []
+        };
+
+        while (this.current() && this.current().type !== "LEG_END") {
+            const token = this.current();
+            if (token.type !== "ROUND" && token.type !== "ROUND_RANGE") {
+                throw new Error(
+                    `Expected a leg round or @endleg but got '${token.type}'`
+                );
+            }
+
+            branch.rounds.push(this.parseRound());
+        }
+
+        if (!this.match("LEG_END")) {
+            throw new Error(`Missing @endleg for leg ${name}`);
+        }
+        if (branch.rounds.length === 0) {
+            throw new Error(`Leg ${name} must contain at least one round`);
+        }
+
+        return branch;
+    }
+
+    validateJoinedLegPart(part) {
+        const config = part.joinLegs;
+        if (!config || part.legBranches.length !== 2) {
+            throw new Error(
+                "@join-legs requires exactly two @leg branches"
+            );
+        }
+
+        const leftBranch = part.legBranches.find(branch => branch.name === "a");
+        const rightBranch = part.legBranches.find(branch => branch.name === "b");
+        if (
+            !leftBranch ||
+            !rightBranch ||
+            config.leftCount < 3 ||
+            config.rightCount < 3 ||
+            config.chainCount < 1
+        ) {
+            throw new Error(
+                "@join-legs requires @leg a, @leg b, two loops of at least 3 stitches, and a positive chain count"
+            );
+        }
+
+        const lastCount = branch => {
+            const lastRound = branch.rounds[branch.rounds.length - 1];
+            return lastRound.expectedCount;
+        };
+        if (
+            lastCount(leftBranch) !== config.leftCount ||
+            lastCount(rightBranch) !== config.rightCount
+        ) {
+            throw new Error(
+                "@join-legs counts must match the final stitch counts of both leg branches"
+            );
+        }
+
+        const joinedRounds = part.rounds.filter(
+            round => this.hasOperation(round.operations, "JLEG")
+        );
+        const firstRound = part.rounds[0];
+        const expectedCount =
+            config.leftCount + config.rightCount + config.chainCount * 2;
+        if (
+            !firstRound ||
+            firstRound.round.value !== 1 ||
+            firstRound.operations.length !== 1 ||
+            firstRound.operations[0].type !== "JLEG" ||
+            firstRound.expectedCount !== expectedCount ||
+            joinedRounds.length !== 1
+        ) {
+            throw new Error(
+                `@join-legs requires R1: JLEG = ${expectedCount} as the first body round`
+            );
+        }
+    }
+
+    normalizeRounds(rounds) {
+        if (
+            rounds.length > 0 &&
+            this.hasOperation(rounds[0].operations, "MR")
+        ) {
             const startOps = [
                 {
                     type: "START",
                     count: 1
                 }
             ];
-
             const colorOp =
-                document.rounds[0].operations.find(
-                    op => op.type === "COLOR"
-                );
-
+                rounds[0].operations.find(op => op.type === "COLOR");
             if (colorOp) {
-
                 startOps.unshift({
                     type: "COLOR",
                     value: colorOp.value
                 });
-
             }
-            document.rounds.unshift({
+
+            rounds.unshift({
                 round: {
                     value: 0
                 },
@@ -120,17 +366,14 @@ class AmiParser {
             });
         }
 
-        // 2. 마지막 라운드에 CLS가 있으면 (마지막 라운드 번호 + 1)에 END 추가
-        if (document.rounds.length > 0) {
-            const lastRound = document.rounds[document.rounds.length - 1];
-
+        if (rounds.length > 0) {
+            const lastRound = rounds[rounds.length - 1];
             if (this.hasOperation(lastRound.operations, "CLS")) {
-                // 단일 라운드면 value, 범위 라운드(예: 12-14)면 end 기준
-                const lastNum = lastRound.round.end ?? lastRound.round.value;
-
-                document.rounds.push({
+                const lastNumber =
+                    lastRound.round.end ?? lastRound.round.value;
+                rounds.push({
                     round: {
-                        value: Number(lastNum) + 1
+                        value: Number(lastNumber) + 1
                     },
                     operations: [
                         {
@@ -142,8 +385,6 @@ class AmiParser {
                 });
             }
         }
-
-        return document;
     }
 
     validateJoin(document) {

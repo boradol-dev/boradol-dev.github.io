@@ -12,7 +12,7 @@ class StitchStuffingInflator {
         this.bendingStiffness = 0.015;
         this.poleBendingMultiplier = 3;
         this.minimumEdgeRatio = 0.55;
-        this.maximumEdgeRatio = 1.8;
+        this.maximumEdgeRatio = 1.5;
         this.lastIterations = 0;
         this.lastMaxMovement = 0;
         this.converged = false;
@@ -166,7 +166,7 @@ class StitchStuffingInflator {
             mesh.vertices,
             edges,
             vertexWeights,
-            this.constraintIterations * 4
+            this.constraintIterations * 8
         );
         this.validateEdgeBounds(mesh.vertices, edges);
 

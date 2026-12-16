@@ -32,6 +32,7 @@ class AmiTokenizer {
 
         while (i < text.length) {
             const ch = text[i];
+            let match;
 
             // 공백
             if (/\s/.test(ch)) {
@@ -39,8 +40,62 @@ class AmiTokenizer {
                 continue;
             }
 
+            match = text.substring(i).match(/^@endpart\b/i);
+            if (match) {
+                tokens.push({ type: "PART_END" });
+                i += match[0].length;
+                continue;
+            }
+
+            match = text.substring(i).match(/^@endleg\b/i);
+            if (match) {
+                tokens.push({ type: "LEG_END" });
+                i += match[0].length;
+                continue;
+            }
+
+            match = text.substring(i).match(
+                /^@part\s+([A-Za-z가-힣_][A-Za-z0-9가-힣_-]*)/i
+            );
+            if (match) {
+                tokens.push({
+                    type: "PART_START",
+                    value: match[1]
+                });
+                i += match[0].length;
+                continue;
+            }
+
+            match = text.substring(i).match(
+                /^@leg\s+([A-Za-z가-힣_][A-Za-z0-9가-힣_-]*)/i
+            );
+            if (match) {
+                tokens.push({
+                    type: "LEG_START",
+                    value: match[1]
+                });
+                i += match[0].length;
+                continue;
+            }
+
+            match = text.substring(i).match(
+                /^@join-legs\s+a\s*=\s*(\d+)\s+b\s*=\s*(\d+)\s+ch\s*=\s*(\d+)/i
+            );
+            if (match) {
+                tokens.push({
+                    type: "JOIN_LEGS",
+                    value: {
+                        leftCount: Number(match[1]),
+                        rightCount: Number(match[2]),
+                        chainCount: Number(match[3])
+                    }
+                });
+                i += match[0].length;
+                continue;
+            }
+
             // 붙임
-            let match = text.substring(i).match( /^@mount\s+R(\d+)/i );
+            match = text.substring(i).match( /^@mount\s+R(\d+)/i );
 
             if (match) {
                 tokens.push({

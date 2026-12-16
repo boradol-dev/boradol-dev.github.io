@@ -3,6 +3,12 @@ class StitchGeometryBuilder {
         const rounds = this.groupByRound( graph.stitches );
         const roundNumbers = Array.from( rounds.keys() ).sort( (a, b) => a - b );
         const LAYER_HEIGHT = 20;
+        if (graph.joinFoundation) {
+            const bodyRound =
+                graph.joinFoundation.bodyRound ?? 1;
+            graph.joinFoundation.bodyLayerIndex =
+                roundNumbers.indexOf(bodyRound);
+        }
 
         roundNumbers.forEach( ( roundNumber, layerIndex ) => {
                 const stitches = rounds.get( roundNumber );
@@ -13,10 +19,25 @@ class StitchGeometryBuilder {
                     this.layoutJoinedFoundation(stitches, graph);
                     return;
                 }
+                if (
+                    graph.joinFoundation?.integratedLegs &&
+                    stitches.some(stitch => stitch.legBranch !== undefined)
+                ) {
+                    this.layoutJoinedLegBranchRound(
+                        stitches,
+                        roundNumber,
+                        LAYER_HEIGHT,
+                        graph
+                    );
+                    return;
+                }
 
                 this.layoutRound(
                     stitches,
-                    graph.joinFoundation ? layerIndex - 1 : layerIndex,
+                    graph.joinFoundation
+                        ? layerIndex -
+                            graph.joinFoundation.bodyLayerIndex
+                        : layerIndex,
                     LAYER_HEIGHT,
                     graph
                 );
@@ -45,7 +66,7 @@ class StitchGeometryBuilder {
     layoutJoinedFoundation(stitches, graph) {
         const foundation = graph.joinFoundation;
         const stitchMap = new Map(
-            stitches.map(stitch => [stitch.id, stitch])
+            graph.stitches.map(stitch => [stitch.id, stitch])
         );
         const left = foundation.anchors.left.map(id => stitchMap.get(id));
         const right = foundation.anchors.right.map(id => stitchMap.get(id));
@@ -61,6 +82,10 @@ class StitchGeometryBuilder {
         const leftCenter = -centerDistance / 2;
         const rightCenter = centerDistance / 2;
         const y = 10;
+        foundation.centers = {
+            left: leftCenter,
+            right: rightCenter
+        };
 
         left.forEach((stitch, index) => {
             const angle = Math.PI * 2 * index / left.length;
@@ -91,6 +116,58 @@ class StitchGeometryBuilder {
                 z: stitch.z
             };
         });
+    }
+
+    layoutJoinedLegBranchRound(stitches, roundNumber, layerHeight, graph) {
+        const foundation = graph.joinFoundation;
+        const spacing = 20;
+        const leftRadius =
+            foundation.left.count * spacing / (Math.PI * 2);
+        const rightRadius =
+            foundation.right.count * spacing / (Math.PI * 2);
+        const bridgeLength = foundation.chainCount * spacing;
+        const centerDistance =
+            leftRadius + rightRadius + bridgeLength;
+        const centers = {
+            a: -centerDistance / 2,
+            b: centerDistance / 2
+        };
+        const y =
+            10 +
+            (foundation.legRoundCount - roundNumber) * layerHeight;
+        const branchGroups = new Map();
+
+        for (const stitch of stitches) {
+            if (!branchGroups.has(stitch.legBranch)) {
+                branchGroups.set(stitch.legBranch, []);
+            }
+            branchGroups.get(stitch.legBranch).push(stitch);
+        }
+
+        for (const [branchName, branchStitches] of branchGroups) {
+            const centerX = centers[branchName];
+            const ring = branchStitches.filter(
+                stitch => stitch.type !== "START"
+            );
+            if (ring.length === 0) {
+                branchStitches.forEach(stitch => {
+                    stitch.x = centerX;
+                    stitch.y = y;
+                    stitch.z = 0;
+                });
+                continue;
+            }
+
+            const radius = ring.length * spacing / (Math.PI * 2);
+            ring.forEach((stitch, index) => {
+                const angle = branchName === "a"
+                    ? Math.PI * 2 * index / ring.length
+                    : Math.PI + Math.PI * 2 * index / ring.length;
+                stitch.x = centerX + Math.cos(angle) * radius;
+                stitch.y = y;
+                stitch.z = Math.sin(angle) * radius;
+            });
+        }
     }
 
     layoutRound( stitches, layerIndex, layerHeight, graph ) {

@@ -28,9 +28,24 @@ class StitchGraphBuilder {
                     ...document.join,
                     chainAnchors: [],
                     anchors: null,
-                    stitches: null
+                    stitches: null,
+                    bodyRound: 1
                 }
-                : null,
+                : document.joinLegs
+                    ? {
+                        left: {
+                            count: document.joinLegs.leftCount
+                        },
+                        right: {
+                            count: document.joinLegs.rightCount
+                        },
+                        chainCount: document.joinLegs.chainCount,
+                        chainAnchors: [],
+                        anchors: null,
+                        stitches: null,
+                        integratedLegs: true
+                    }
+                    : null,
             
             constraintNodes: [],
             constraintEdges: [],
@@ -50,13 +65,17 @@ class StitchGraphBuilder {
             graph.anchorNodeId = mountId;
         }
 
+        if (document.legBranches && document.legBranches.length > 0) {
+            this.buildLegBranches(document, graph);
+        }
+
         let previousRound = [];
 
         for (const roundNode of document.rounds) {
             if ( roundNode.round.start !== undefined ) {
                 for ( let round = roundNode.round.start; round <= roundNode.round.end; round++ ) {
                     previousRound = this.buildRound(
-                            round,
+                            this.getBodyRoundNumber(round, graph),
                             roundNode.operations,
                             previousRound,
                             graph,
@@ -66,7 +85,10 @@ class StitchGraphBuilder {
 
             } else {
                 previousRound = this.buildRound(
-                        roundNode.round.value,
+                        this.getBodyRoundNumber(
+                            roundNode.round.value,
+                            graph
+                        ),
                         roundNode.operations,
                         previousRound,
                         graph,
@@ -76,6 +98,104 @@ class StitchGraphBuilder {
         }
 
         return graph;
+    }
+
+    buildLegBranches(document, graph) {
+        const branchResults = new Map();
+        let lastLegRound = 0;
+
+        for (const branch of document.legBranches) {
+            this.color = "white";
+            let previousRound = [];
+
+            for (const roundNode of branch.rounds) {
+                const startRound =
+                    roundNode.round.start ?? roundNode.round.value;
+                const endRound =
+                    roundNode.round.end ?? roundNode.round.value;
+
+                for (
+                    let localRound = startRound;
+                    localRound <= endRound;
+                    localRound++
+                ) {
+                    previousRound = this.buildRound(
+                        localRound,
+                        roundNode.operations,
+                        previousRound,
+                        graph,
+                        roundNode.expectedCount
+                    );
+                    previousRound.forEach(stitch => {
+                        stitch.legBranch = branch.name;
+                    });
+                }
+            }
+
+            if (previousRound.length === 0) {
+                throw new Error(
+                    `Leg branch '${branch.name}' did not create a terminal round`
+                );
+            }
+
+            const lastRoundNode = branch.rounds[branch.rounds.length - 1];
+            const terminalRound =
+                lastRoundNode.round.end ?? lastRoundNode.round.value;
+            lastLegRound = Math.max(lastLegRound, terminalRound);
+            branchResults.set(branch.name, {
+                round: terminalRound,
+                stitches: previousRound
+            });
+        }
+        this.color = "white";
+
+        const left = branchResults.get("a");
+        const right = branchResults.get("b");
+        if (!left || !right || left.round !== right.round) {
+            throw new Error(
+                "Both leg branches must end on the same numbered round"
+            );
+        }
+        if (
+            left.stitches.length !== graph.joinFoundation.left.count ||
+            right.stitches.length !== graph.joinFoundation.right.count
+        ) {
+            throw new Error(
+                "Leg terminal stitch counts do not match @join-legs"
+            );
+        }
+
+        left.stitches.forEach(stitch => {
+            stitch.joinFoundationBase = true;
+        });
+        right.stitches.forEach(stitch => {
+            stitch.joinFoundationBase = true;
+        });
+
+        graph.joinFoundation.anchors = {
+            left: left.stitches.map(stitch => stitch.id),
+            chain: [],
+            right: right.stitches.map(stitch => stitch.id)
+        };
+        graph.joinFoundation.legRoundCount = lastLegRound;
+        graph.joinFoundation.bodyRound = lastLegRound + 1;
+
+        if (graph.mount) {
+            graph.mount.round += lastLegRound;
+            graph.constraintNodes.forEach(node => {
+                if (node.type === "MOUNT") {
+                    node.round = graph.mount.round;
+                }
+            });
+        }
+    }
+
+    getBodyRoundNumber(roundNumber, graph) {
+        if (!graph.joinFoundation?.integratedLegs) {
+            return roundNumber;
+        }
+
+        return graph.joinFoundation.bodyRound + roundNumber - 1;
     }
 
     buildRound( roundNumber, operations, previousRound, graph, expectedCount ) {
@@ -173,7 +293,7 @@ class StitchGraphBuilder {
             case "JLEG":
                 if (
                     !graph.joinFoundation ||
-                    roundNumber !== 1 ||
+                    roundNumber !== graph.joinFoundation.bodyRound ||
                     previousRound.length !== 0 ||
                     currentRound.length !== 0
                 ) {
@@ -489,6 +609,11 @@ class StitchGraphBuilder {
 
     createJoinedLegRound(roundNumber, graph, currentRound) {
         const foundation = graph.joinFoundation;
+        if (foundation.integratedLegs) {
+            this.createIntegratedLegJoin(roundNumber, graph, currentRound);
+            return;
+        }
+
         const createAnchorSegment = (name, count, type) => {
             const ids = [];
 
@@ -561,7 +686,6 @@ class StitchGraphBuilder {
                 );
                 stitch.joinSegment = name;
                 stitch.joinIndex = index;
-                stitch.inflationWeight = 0.35;
                 graph.stitches.push(stitch);
                 currentRound.push(stitch);
                 graph.parentEdges.push({
@@ -602,6 +726,85 @@ class StitchGraphBuilder {
                 stitchIds: leg.stitchIds
             });
         }
+    }
+
+    createIntegratedLegJoin(roundNumber, graph, currentRound) {
+        const foundation = graph.joinFoundation;
+        const stitchMap = new Map(
+            graph.stitches.map(stitch => [stitch.id, stitch])
+        );
+        const leftAnchors =
+            foundation.anchors.left.map(id => stitchMap.get(id));
+        const rightAnchors =
+            foundation.anchors.right.map(id => stitchMap.get(id));
+        const chainAnchors = [];
+
+        for (let index = 0; index < foundation.chainCount; index++) {
+            const stitch = this.createStitch(
+                -1,
+                "JOIN_CHAIN",
+                []
+            );
+            stitch.joinSegment = "chain";
+            stitch.joinIndex = index;
+            stitch.joinFoundationAnchor = true;
+            stitch.fixed = true;
+            graph.stitches.push(stitch);
+            chainAnchors.push(stitch);
+        }
+
+        foundation.anchors.chain =
+            chainAnchors.map(stitch => stitch.id);
+
+        graph.parentEdges.push({
+            from: leftAnchors[0].id,
+            to: chainAnchors[0].id,
+            type: "JOIN"
+        });
+        for (let index = 0; index < chainAnchors.length - 1; index++) {
+            graph.parentEdges.push({
+                from: chainAnchors[index].id,
+                to: chainAnchors[index + 1].id,
+                type: "CH"
+            });
+        }
+        graph.parentEdges.push({
+            from: chainAnchors[chainAnchors.length - 1].id,
+            to: rightAnchors[0].id,
+            type: "JOIN"
+        });
+
+        const createSegment = (name, parents) => {
+            const ids = [];
+            parents.forEach((parent, index) => {
+                const stitch = this.createStitch(
+                    roundNumber,
+                    "JLEG",
+                    [parent.id]
+                );
+                stitch.joinSegment = name;
+                stitch.joinIndex = index;
+                graph.stitches.push(stitch);
+                currentRound.push(stitch);
+                graph.parentEdges.push({
+                    from: parent.id,
+                    to: stitch.id,
+                    type: "JLEG"
+                });
+                ids.push(stitch.id);
+            });
+            return ids;
+        };
+
+        foundation.stitches = {
+            left: createSegment("left", leftAnchors),
+            bridgeFront: createSegment("bridgeFront", chainAnchors),
+            right: createSegment("right", rightAnchors),
+            bridgeBack: createSegment(
+                "bridgeBack",
+                [...chainAnchors].reverse()
+            )
+        };
     }
 
     processAttachment( op, graph, currentRound ) {

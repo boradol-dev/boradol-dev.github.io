@@ -10,12 +10,12 @@
   <script src="three.min.js"></script>
   <script src="OrbitControls.js"></script>
 
-  <script src="AmiTokenizer.js?v=jleg2"></script>
-  <script src="AmiParser.js?v=jleg2"></script>
+  <script src="AmiTokenizer.js?v=part1"></script>
+  <script src="AmiParser.js?v=part1"></script>
   <script src="DecalGeometry.js"></script>
-  <script src="StitchGraphBuilder.js?v=jleg5"></script>
-  <script src="StitchGeometryBuilder.js?v=jleg3"></script>
-  <script src="TopologyMeshBuilder.js?v=jleg4"></script>
+  <script src="StitchGraphBuilder.js?v=part1"></script>
+  <script src="StitchGeometryBuilder.js?v=part1"></script>
+  <script src="TopologyMeshBuilder.js?v=part1"></script>
   <script src="StitchStuffingInflator.js?v=stuffing3"></script>
   <script src="ThreeJsRenderer.js"></script>
   <script src="ThreeJsMeshRenderer.js?v=bob1"></script>
@@ -207,7 +207,18 @@
 
         const ast = parser.parse(tokens);
         // console.log(JSON.stringify(ast, null, 2));
-        if(ast.rounds.length==0) {
+        if (ast.projectParts) {
+          const parts = ast.projectParts.map(partDocument => {
+            const graph = graphBuilder.build(partDocument);
+            const geometry = geometryBuilder.build(graph);
+            const mesh = meshBuilder.build(geometry);
+            return stuffingInflator.build(mesh);
+          });
+          const tree = assemblyTreeBuilder.build(parts);
+          const assembled = assembler.assemble(tree, parts);
+          renderer2.render(assembled);
+          renderer.render(assembled);
+        } else if(ast.rounds.length==0) {
         //   // 도형인 경우
           let mesh = await openPartFromServer(ast.part+".json", ast.part)
           const parts = [mesh];

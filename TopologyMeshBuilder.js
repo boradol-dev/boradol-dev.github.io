@@ -12,7 +12,8 @@ class TopologyMeshBuilder {
                 if (
                     parentA.type === "CHAIN" ||
                     parentA.type === "JOIN_LOOP" ||
-                    parentA.type === "JOIN_CHAIN"
+                    parentA.type === "JOIN_CHAIN" ||
+                    parentA.joinFoundationBase
                 ) {
                     return;
                 }
