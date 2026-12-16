@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-15T08:28:51.283Z",
+  "content": "head-oval\n\nR1: CH 6, SK 1, SC 4, SC3, SC 3, INC = 12\nR2: INC +[ear:a], SC 3, +[ear:b] INC 3 +[ear:b], SC 3, +[ear:a] INC 2 = 18\nR3: sc INC +[ear:a], SC 3 +[ear:b] (sc, inc)*3 +[ear:b], sc 3, +[ear:a] (sc, inc)*2  = 24\nR4: sc 24 = 24\nR5: sc 10 +[eye.png:a], sc 4 +[eye.png:b], sc 10 = 24\nR6-R8: sc 24 = 24\nR9: (sc, dec, sc)*6 = 18\nR10: (sc, dec)*6 = 12\nR11: dec 2 +[body] dec 2 +[body] dec 2 +[body] = 6"
+}

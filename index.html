@@ -13,10 +13,10 @@
   <script src="AmiTokenizer.js"></script>
   <script src="AmiParser.js"></script>
   <script src="DecalGeometry.js"></script>
-  <script src="StitchGraphBuilder.js?v=bob1"></script>
-  <script src="StitchGeometryBuilder.js"></script>
-  <script src="StitchGeometryRelaxer.js"></script>
-  <script src="TopologyMeshBuilder.js"></script>
+  <script src="StitchGraphBuilder.js?v=oval8"></script>
+  <script src="StitchGeometryBuilder.js?v=oval8"></script>
+  <script src="TopologyMeshBuilder.js?v=oval8"></script>
+  <script src="StitchStuffingInflator.js?v=stuffing2"></script>
   <script src="ThreeJsRenderer.js"></script>
   <script src="ThreeJsMeshRenderer.js?v=bob1"></script>
   <script src="AssemblyTreeBuilder.js"></script>
@@ -104,7 +104,7 @@
     const parser = new AmiParser();
     const graphBuilder = new StitchGraphBuilder();
     const geometryBuilder = new StitchGeometryBuilder();
-    const geometryRelaxer = new StitchGeometryRelaxer();
+    const stuffingInflator = new StitchStuffingInflator();
     const meshBuilder = new TopologyMeshBuilder();
 
     const assemblyTreeBuilder = new AssemblyTreeBuilder();
@@ -230,13 +230,12 @@
           // console.log(JSON.stringify(graph, null, 2));
           const geometry = geometryBuilder.build(graph);
           // console.log(JSON.stringify(geometry, null, 2));
-          const relaxer = geometryRelaxer.build(geometry);
+          const mesh = meshBuilder.build(geometry);
+          const stuffedMesh = stuffingInflator.build(mesh);
+          // console.log(JSON.stringify(stuffedMesh, null, 2));
 
-          const mesh = meshBuilder.build(relaxer);
-          // console.log(JSON.stringify(mesh, null, 2));
-
-          renderer2.render( mesh );
-          renderer.render( mesh );
+          renderer2.render( stuffedMesh );
+          renderer.render( stuffedMesh );
           
         }
       } catch (error) {
@@ -266,13 +265,12 @@
           // console.log(JSON.stringify(graph, null, 2));
           const geometry = geometryBuilder.build(graph);
           // console.log(JSON.stringify(geometry, null, 2));
-          const relaxer = geometryRelaxer.build(geometry);
-
-          const mesh = meshBuilder.build(relaxer);
-          // console.log(JSON.stringify(mesh, null, 2));
+          const mesh = meshBuilder.build(geometry);
+          const stuffedMesh = stuffingInflator.build(mesh);
+          // console.log(JSON.stringify(stuffedMesh, null, 2));
 
           // renderer.render( mesh );
-          return mesh;
+          return stuffedMesh;
         }
       } catch (error) {
         console.warn('토큰 생성중 오류 발생 (무시하고 진행):', error);

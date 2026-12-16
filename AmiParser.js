@@ -216,6 +216,13 @@ class AmiParser {
             case "POP":
                 return this.parseCommand();
 
+            case "SC3":
+                this.advance();
+                return {
+                    type: "SC3",
+                    count: 3
+                };
+
             case "COLOR":
             case "ATTACH":
             case "FO":

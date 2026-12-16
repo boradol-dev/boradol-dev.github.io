@@ -5,6 +5,7 @@ class AmiTokenizer {
         
         "MR",
         "SC",
+        "SC3",
         "HDC",
         "DC",
         "TR",

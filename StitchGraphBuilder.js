@@ -18,6 +18,11 @@ class StitchGraphBuilder {
 
             roundEdges: [],
             parentEdges: [],
+            chainNodes: [],
+            chainStitchIds: [],
+            chainCursor: null,
+            chainDirection: null,
+            isOvalFoundation: false,
             
             constraintNodes: [],
             constraintEdges: [],
@@ -46,7 +51,8 @@ class StitchGraphBuilder {
                             round,
                             roundNode.operations,
                             previousRound,
-                            graph
+                            graph,
+                            roundNode.expectedCount
                         );
                 }
 
@@ -55,7 +61,8 @@ class StitchGraphBuilder {
                         roundNode.round.value,
                         roundNode.operations,
                         previousRound,
-                        graph
+                        graph,
+                        roundNode.expectedCount
                     );
             }
         }
@@ -63,7 +70,7 @@ class StitchGraphBuilder {
         return graph;
     }
 
-    buildRound( roundNumber, operations, previousRound, graph ) {
+    buildRound( roundNumber, operations, previousRound, graph, expectedCount ) {
         const currentRound = [];
         let parentIndex = 0;
 
@@ -76,6 +83,20 @@ class StitchGraphBuilder {
                     graph,
                     parentIndex
                 );
+        }
+
+        if ( graph.isOvalFoundation && graph.chainCursor !== null ) {
+            graph.chainCursor = null;
+            graph.chainDirection = null;
+        }
+
+        if (
+            expectedCount !== undefined &&
+            currentRound.length !== expectedCount
+        ) {
+            throw new Error(
+                `Round ${roundNumber} created ${currentRound.length} stitches; expected ${expectedCount}`
+            );
         }
 
         this.createRoundEdges( currentRound, graph );
@@ -165,6 +186,44 @@ class StitchGraphBuilder {
 
             case "SC":
                 for ( let i = 0; i < op.count; i++ ) {
+                    if ( graph.chainCursor !== null ) {
+                        const anchor = graph.chainCursor;
+                        const chainNode =
+                            graph.chainNodes.find(
+                                node =>
+                                    node.index === anchor
+                            );
+
+                        if ( graph.chainDirection === "reverse" ) {
+                            graph.chainCursor--;
+                        } else {
+                            graph.chainCursor++;
+                        }
+
+                        const stitch = this.createStitch(
+                            roundNumber,
+                            "SC",
+                            chainNode ? [chainNode.stitchId] : []
+                        );
+
+                        stitch.chainAnchorIndex = anchor;
+                        stitch.chainSide =
+                            graph.chainDirection === "reverse"
+                                ? "back"
+                                : "front";
+
+                        graph.stitches.push( stitch );
+                        currentRound.push( stitch );
+                        if (chainNode) {
+                            graph.parentEdges.push({
+                                from: chainNode.stitchId,
+                                to: stitch.id,
+                                type: "SC"
+                            });
+                        }
+                        continue;
+                    }
+
                     const parent = previousRound[ parentIndex++ ];
                     if (!parent) {
                         console.error(
@@ -223,8 +282,117 @@ class StitchGraphBuilder {
                 }
                 break;
 
+            case "CH":
+                graph.chainNodes = [];
+                graph.isOvalFoundation = true;
+                graph.chainStitchIds = [];
+
+                for ( let i = 1; i <= op.count; i++ ) {
+                    const nodeId = `CHAIN_${i}`;
+                    const chainStitch = this.createStitch(
+                        roundNumber,
+                        "CHAIN",
+                        []
+                    );
+                    chainStitch.fixed = true;
+
+                    graph.chainNodes.push({
+                        id: nodeId,
+                        index: i,
+                        stitchId: chainStitch.id
+                    });
+                    graph.chainStitchIds.push( chainStitch.id );
+                    graph.stitches.push( chainStitch );
+                }
+
+                for ( let i = 1; i < graph.chainNodes.length - 1; i++ ) {
+                    graph.roundEdges.push({
+                        from: graph.chainNodes[i].stitchId,
+                        to: graph.chainNodes[i + 1].stitchId,
+                        type: "CHAIN"
+                    });
+                }
+
+                graph.chainCursor = 1;
+                graph.chainDirection = "forward";
+                break;
+
+            case "SK":
+                if ( graph.chainCursor !== null ) {
+                    graph.chainCursor += op.count;
+                }
+                break;
+
+            case "SC3":
+                for ( let i = 0; i < op.count; i++ ) {
+                    const chainNode =
+                        graph.chainNodes.find(
+                            node =>
+                                node.index === graph.chainCursor
+                        );
+                    const stitch = this.createStitch(
+                        roundNumber,
+                        "SC3",
+                        chainNode ? [chainNode.stitchId] : []
+                    );
+
+                    stitch.chainAnchorIndex =
+                        graph.chainCursor;
+                    stitch.chainClusterIndex = i;
+                    stitch.chainSide = "front";
+
+                    graph.stitches.push( stitch );
+                    currentRound.push( stitch );
+                    if (chainNode) {
+                        graph.parentEdges.push({
+                            from: chainNode.stitchId,
+                            to: stitch.id,
+                            type: "SC3"
+                        });
+                    }
+                }
+
+                if ( graph.chainCursor !== null ) {
+                    graph.chainCursor--;
+                    graph.chainDirection = "reverse";
+                }
+                break;
+
             case "INC":
                 for ( let i = 0; i < op.count; i++ ) {
+                    if ( graph.chainCursor !== null ) {
+                        const anchor = graph.chainCursor;
+                        const chainNode =
+                            graph.chainNodes.find(
+                                node =>
+                                    node.index === anchor
+                            );
+
+                        for ( let j = 0; j < 2; j++ ) {
+                            const stitch = this.createStitch(
+                                roundNumber,
+                                "INC",
+                                chainNode ? [chainNode.stitchId] : [],
+                                j
+                            );
+
+                            stitch.chainAnchorIndex = anchor;
+                            stitch.chainClusterIndex = j;
+                            stitch.chainSide = "back";
+
+                            graph.stitches.push( stitch );
+                            currentRound.push( stitch );
+                            if (chainNode) {
+                                graph.parentEdges.push({
+                                    from: chainNode.stitchId,
+                                    to: stitch.id,
+                                    type: "INC"
+                                });
+                            }
+                        }
+                        continue;
+                    }
+
                     const parent = previousRound[ parentIndex++ ];
 
                     for ( let j = 0; j < 2; j++ ) {

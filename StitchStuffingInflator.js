@@ -1,0 +1,841 @@
+class StitchStuffingInflator {
+    constructor() {
+        this.maxIterations = 240;
+        this.pressureRampIterations = 30;
+        this.convergenceIterations = 10;
+        this.pressureRate = 0.018;
+        this.surfacePressureRate = 0.006;
+        this.springStiffness = 0.04;
+        this.springRestLengthRatio = 1.08;
+        this.springStepLimitRatio = 0.04;
+        this.constraintIterations = 8;
+        this.bendingStiffness = 0.015;
+        this.poleBendingMultiplier = 3;
+        this.minimumEdgeRatio = 0.55;
+        this.maximumEdgeRatio = 1.8;
+        this.lastIterations = 0;
+        this.lastMaxMovement = 0;
+        this.converged = false;
+    }
+
+    build(mesh) {
+        if (
+            !mesh ||
+            !Array.isArray(mesh.vertices) ||
+            !Array.isArray(mesh.triangles)
+        ) {
+            throw new Error(
+                "Stuffing inflation requires mesh vertices and triangles"
+            );
+        }
+
+        if (mesh.triangles.length === 0) {
+            throw new Error(
+                "Stuffing inflation requires a non-empty surface mesh"
+            );
+        }
+
+        const vertexIndexById = new Map();
+        mesh.vertices.forEach((vertex, index) => {
+            if (vertexIndexById.has(vertex.id)) {
+                throw new Error(
+                    `Duplicate mesh vertex id '${vertex.id}'`
+                );
+            }
+
+            vertexIndexById.set(vertex.id, index);
+        });
+
+        const triangles = mesh.triangles.map(triangle => {
+            if (!Array.isArray(triangle) || triangle.length !== 3) {
+                throw new Error(
+                    "Stuffing inflation requires triangular faces"
+                );
+            }
+
+            const indices = triangle.map(id => vertexIndexById.get(id));
+            if (
+                indices.some(index => index === undefined) ||
+                new Set(indices).size !== 3
+            ) {
+                throw new Error(
+                    "Mesh contains a face with invalid vertex references"
+                );
+            }
+
+            return indices;
+        });
+
+        const orientedTriangles =
+            this.orientTriangles(mesh.vertices, triangles);
+        const edges =
+            this.createEdges(mesh.vertices, orientedTriangles);
+        const vertexWeights =
+            this.createVertexWeights(mesh, vertexIndexById);
+        const poleVertices =
+            this.createPoleVertexMap(mesh, vertexIndexById);
+        const vertexScales =
+            this.calculateVertexScales(mesh.vertices.length, edges);
+        const vertexNeighbors =
+            this.createVertexNeighbors(mesh.vertices.length, edges);
+        let stableIterations = 0;
+        const averageEdgeLength =
+            vertexScales.reduce((sum, length) => sum + length, 0) /
+            Math.max(vertexScales.length, 1);
+        const convergenceThreshold =
+            Math.max(averageEdgeLength, 1) * 0.005;
+        this.lastIterations = 0;
+        this.lastMaxMovement = 0;
+        this.converged = false;
+
+        for (let iteration = 0; iteration < this.maxIterations; iteration++) {
+            const previousPositions =
+                mesh.vertices.map(
+                    vertex => ({
+                        x: vertex.x,
+                        y: vertex.y,
+                        z: vertex.z
+                    })
+                );
+            const pressureLevel =
+                Math.min(
+                    1,
+                    (iteration + 1) / this.pressureRampIterations
+                );
+
+            this.applyStuffingPressure(
+                mesh,
+                orientedTriangles,
+                vertexIndexById,
+                vertexScales,
+                vertexWeights,
+                pressureLevel
+            );
+
+            this.solveEdgeSprings(
+                mesh.vertices,
+                edges,
+                vertexWeights,
+                vertexScales
+            );
+
+            this.solveEdgeBounds(
+                mesh.vertices,
+                edges,
+                vertexWeights,
+                this.constraintIterations
+            );
+
+            this.applyBending(
+                mesh.vertices,
+                vertexNeighbors,
+                vertexWeights,
+                poleVertices
+            );
+
+            this.solveEdgeBounds(
+                mesh.vertices,
+                edges,
+                vertexWeights,
+                this.constraintIterations
+            );
+
+            const maxMovement =
+                this.calculateMaxMovement(
+                    mesh.vertices,
+                    previousPositions
+                );
+            this.lastIterations = iteration + 1;
+            this.lastMaxMovement = maxMovement;
+
+            if (
+                iteration + 1 >= this.pressureRampIterations &&
+                maxMovement <= convergenceThreshold
+            ) {
+                stableIterations++;
+                if (stableIterations >= this.convergenceIterations) {
+                    this.converged = true;
+                    break;
+                }
+            } else {
+                stableIterations = 0;
+            }
+        }
+
+        this.solveEdgeBounds(
+            mesh.vertices,
+            edges,
+            vertexWeights,
+            this.constraintIterations * 4
+        );
+        this.validateEdgeBounds(mesh.vertices, edges);
+
+        mesh.triangles = orientedTriangles.map(
+            triangle =>
+                triangle.map(index => mesh.vertices[index].id)
+        );
+        this.syncGraphPositions(mesh);
+
+        return mesh;
+    }
+
+    orientTriangles(vertices, triangles) {
+        const edgeFaces = new Map();
+
+        triangles.forEach((triangle, faceIndex) => {
+            for (let edgeIndex = 0; edgeIndex < 3; edgeIndex++) {
+                const from = triangle[edgeIndex];
+                const to = triangle[(edgeIndex + 1) % 3];
+                const low = Math.min(from, to);
+                const high = Math.max(from, to);
+                const key = `${low}:${high}`;
+
+                if (!edgeFaces.has(key)) {
+                    edgeFaces.set(key, []);
+                }
+
+                edgeFaces.get(key).push({
+                    faceIndex,
+                    sameDirection: from === low
+                });
+            }
+        });
+
+        const neighbors = triangles.map(() => []);
+        edgeFaces.forEach(incidents => {
+            if (incidents.length > 2) {
+                throw new Error(
+                    "Stuffing inflation cannot process a non-manifold mesh edge"
+                );
+            }
+
+            if (incidents.length !== 2) {
+                return;
+            }
+
+            const [a, b] = incidents;
+            neighbors[a.faceIndex].push({
+                faceIndex: b.faceIndex,
+                flipDifference: a.sameDirection === b.sameDirection
+            });
+            neighbors[b.faceIndex].push({
+                faceIndex: a.faceIndex,
+                flipDifference: a.sameDirection === b.sameDirection
+            });
+        });
+
+        const flipStates = new Array(triangles.length).fill(null);
+        const components = [];
+
+        for (let start = 0; start < triangles.length; start++) {
+            if (flipStates[start] !== null) {
+                continue;
+            }
+
+            const component = [];
+            const queue = [start];
+            flipStates[start] = false;
+
+            while (queue.length > 0) {
+                const faceIndex = queue.pop();
+                component.push(faceIndex);
+
+                neighbors[faceIndex].forEach(neighbor => {
+                    const expectedFlip =
+                        flipStates[faceIndex] !== neighbor.flipDifference;
+
+                    if (flipStates[neighbor.faceIndex] === null) {
+                        flipStates[neighbor.faceIndex] = expectedFlip;
+                        queue.push(neighbor.faceIndex);
+                    } else if (
+                        flipStates[neighbor.faceIndex] !== expectedFlip
+                    ) {
+                        throw new Error(
+                            "Mesh face winding is inconsistent"
+                        );
+                    }
+                });
+            }
+
+            components.push(component);
+        }
+
+        triangles.forEach((triangle, faceIndex) => {
+            if (flipStates[faceIndex]) {
+                [triangle[1], triangle[2]] =
+                    [triangle[2], triangle[1]];
+            }
+        });
+
+        components.forEach(component => {
+            const componentVertices = new Set();
+            let closed = true;
+
+            component.forEach(faceIndex => {
+                const triangle = triangles[faceIndex];
+                triangle.forEach(index => componentVertices.add(index));
+
+                for (let edgeIndex = 0; edgeIndex < 3; edgeIndex++) {
+                    const from = triangle[edgeIndex];
+                    const to = triangle[(edgeIndex + 1) % 3];
+                    const key =
+                        `${Math.min(from, to)}:${Math.max(from, to)}`;
+
+                    if (edgeFaces.get(key).length !== 2) {
+                        closed = false;
+                    }
+                }
+            });
+
+            const center = {
+                x: 0,
+                y: 0,
+                z: 0
+            };
+            componentVertices.forEach(index => {
+                center.x += vertices[index].x;
+                center.y += vertices[index].y;
+                center.z += vertices[index].z;
+            });
+            center.x /= componentVertices.size;
+            center.y /= componentVertices.size;
+            center.z /= componentVertices.size;
+
+            let signedVolume = 0;
+            let radialScore = 0;
+            component.forEach(faceIndex => {
+                const triangle = triangles[faceIndex];
+                const a = vertices[triangle[0]];
+                const b = vertices[triangle[1]];
+                const c = vertices[triangle[2]];
+                signedVolume += this.signedTetrahedronVolume(a, b, c);
+
+                const normal = this.cross(
+                    this.subtract(b, a),
+                    this.subtract(c, a)
+                );
+                const faceCenter = {
+                    x: (a.x + b.x + c.x) / 3 - center.x,
+                    y: (a.y + b.y + c.y) / 3 - center.y,
+                    z: (a.z + b.z + c.z) / 3 - center.z
+                };
+                radialScore +=
+                    normal.x * faceCenter.x +
+                    normal.y * faceCenter.y +
+                    normal.z * faceCenter.z;
+            });
+
+            const shouldFlip =
+                closed
+                    ? signedVolume < 0
+                    : radialScore < 0;
+
+            if (shouldFlip) {
+                component.forEach(faceIndex => {
+                    const triangle = triangles[faceIndex];
+                    [triangle[1], triangle[2]] =
+                        [triangle[2], triangle[1]];
+                });
+            }
+        });
+
+        return triangles;
+    }
+
+    createEdges(vertices, triangles) {
+        const edgeMap = new Map();
+
+        triangles.forEach(triangle => {
+            for (let edgeIndex = 0; edgeIndex < 3; edgeIndex++) {
+                const a = triangle[edgeIndex];
+                const b = triangle[(edgeIndex + 1) % 3];
+                const low = Math.min(a, b);
+                const high = Math.max(a, b);
+                const key = `${low}:${high}`;
+
+                if (edgeMap.has(key)) {
+                    edgeMap.get(key).faceCount++;
+                    continue;
+                }
+
+                const distance = this.distance(
+                    vertices[low],
+                    vertices[high]
+                );
+
+                if (!Number.isFinite(distance) || distance < 0.0001) {
+                    throw new Error(
+                        `Mesh contains an invalid edge between vertices ${low} and ${high}`
+                    );
+                }
+
+                edgeMap.set(key, {
+                    a: low,
+                    b: high,
+                    restLength: distance * this.springRestLengthRatio,
+                    minimumLength: distance * this.minimumEdgeRatio,
+                    maximumLength: distance * this.maximumEdgeRatio,
+                    faceCount: 1,
+                    direction: this.normalize(
+                        this.subtract(vertices[high], vertices[low])
+                    )
+                });
+            }
+        });
+
+        return Array.from(edgeMap.values());
+    }
+
+    createVertexWeights(mesh, vertexIndexById) {
+        const weights = new Array(mesh.vertices.length).fill(1);
+
+        (mesh.stitches || []).forEach(stitch => {
+            const index = vertexIndexById.get(stitch.id);
+            if (index === undefined) {
+                return;
+            }
+
+            if (stitch.type === "CHAIN") {
+                weights[index] = 0.35;
+            } else if (stitch.type === "START" || stitch.type === "END") {
+                weights[index] = 0.12;
+            } else if (stitch.fixed) {
+                weights[index] = 0;
+            }
+        });
+
+        (mesh.constraintNodes || []).forEach(node => {
+            if (node.fixed) {
+                const index = vertexIndexById.get(node.id);
+                if (index !== undefined) {
+                    weights[index] = 0;
+                }
+            }
+        });
+
+        return weights;
+    }
+
+    createPoleVertexMap(mesh, vertexIndexById) {
+        const poles = new Set();
+        (mesh.stitches || []).forEach(stitch => {
+            if (stitch.type !== "START" && stitch.type !== "END") {
+                return;
+            }
+
+            const index = vertexIndexById.get(stitch.id);
+            if (index !== undefined) {
+                poles.add(index);
+            }
+        });
+
+        return poles;
+    }
+
+    createVertexNeighbors(vertexCount, edges) {
+        const neighbors = Array.from(
+            { length: vertexCount },
+            () => new Set()
+        );
+
+        edges.forEach(edge => {
+            neighbors[edge.a].add(edge.b);
+            neighbors[edge.b].add(edge.a);
+        });
+
+        return neighbors.map(set => Array.from(set));
+    }
+
+    calculateVertexScales(vertexCount, edges) {
+        const sums = new Array(vertexCount).fill(0);
+        const counts = new Array(vertexCount).fill(0);
+
+        edges.forEach(edge => {
+            sums[edge.a] += edge.restLength;
+            sums[edge.b] += edge.restLength;
+            counts[edge.a]++;
+            counts[edge.b]++;
+        });
+
+        return sums.map(
+            (sum, index) =>
+                counts[index] > 0
+                    ? sum / counts[index]
+                    : 0
+        );
+    }
+
+    calculateVertexNormals(vertices, triangles) {
+        const normals = vertices.map(
+            () => ({ x: 0, y: 0, z: 0 })
+        );
+
+        triangles.forEach(triangle => {
+            const a = vertices[triangle[0]];
+            const b = vertices[triangle[1]];
+            const c = vertices[triangle[2]];
+            const normal = this.cross(
+                this.subtract(b, a),
+                this.subtract(c, a)
+            );
+            const length = this.length(normal);
+
+            if (length < 0.000001) {
+                throw new Error(
+                    "Stuffing inflation encountered a degenerate face"
+                );
+            }
+
+            triangle.forEach(index => {
+                normals[index].x += normal.x;
+                normals[index].y += normal.y;
+                normals[index].z += normal.z;
+            });
+        });
+
+        return normals.map(normal => {
+            const length = this.length(normal);
+            return length < 0.000001
+                ? null
+                : {
+                    x: normal.x / length,
+                    y: normal.y / length,
+                    z: normal.z / length
+                };
+        });
+    }
+
+    applyStuffingPressure(
+        mesh,
+        triangles,
+        vertexIndexById,
+        vertexScales,
+        weights,
+        pressureLevel
+    ) {
+        const normals =
+            this.calculateVertexNormals(mesh.vertices, triangles);
+        const roundDirections =
+            new Array(mesh.vertices.length).fill(null);
+
+        (mesh.rounds || []).forEach(round => {
+            const ring = round.stitchIds
+                .map(id => ({
+                    stitch: mesh.stitches.find(item => item.id === id),
+                    index: vertexIndexById.get(id)
+                }))
+                .filter(item =>
+                    item.stitch &&
+                    item.index !== undefined &&
+                    item.stitch.type !== "CHAIN" &&
+                    item.stitch.type !== "START" &&
+                    item.stitch.type !== "END"
+                );
+
+            if (ring.length < 3) {
+                return;
+            }
+
+            const center = ring.reduce(
+                (sum, item) => {
+                    sum.x += mesh.vertices[item.index].x / ring.length;
+                    sum.z += mesh.vertices[item.index].z / ring.length;
+                    return sum;
+                },
+                { x: 0, z: 0 }
+            );
+            const radiusSquared = ring.reduce(
+                (sum, item) => {
+                    const vertex = mesh.vertices[item.index];
+                    sum.x +=
+                        Math.pow(vertex.x - center.x, 2) / ring.length;
+                    sum.z +=
+                        Math.pow(vertex.z - center.z, 2) / ring.length;
+                    return sum;
+                },
+                { x: 0, z: 0 }
+            );
+
+            ring.forEach(item => {
+                const vertex = mesh.vertices[item.index];
+                const surfaceNormal = normals[item.index];
+                if (!surfaceNormal) {
+                    return;
+                }
+
+                const radial = this.normalize({
+                    x: (vertex.x - center.x) /
+                        Math.max(radiusSquared.x, 0.0001),
+                    y: 0,
+                    z: (vertex.z - center.z) /
+                        Math.max(radiusSquared.z, 0.0001)
+                });
+                roundDirections[item.index] = this.normalize({
+                    x: radial.x * 0.75 + surfaceNormal.x * 0.25,
+                    y: surfaceNormal.y * 0.25,
+                    z: radial.z * 0.75 + surfaceNormal.z * 0.25
+                });
+            });
+        });
+
+        mesh.vertices.forEach((vertex, index) => {
+            if (weights[index] === 0 || !normals[index]) {
+                return;
+            }
+
+            const roundDirection = roundDirections[index];
+            const direction = roundDirection || normals[index];
+            const pressureRate =
+                roundDirection
+                    ? this.pressureRate
+                    : this.surfacePressureRate;
+            const step =
+                vertexScales[index] *
+                pressureRate *
+                pressureLevel *
+                weights[index];
+
+            vertex.x += direction.x * step;
+            vertex.y += direction.y * step;
+            vertex.z += direction.z * step;
+        });
+    }
+
+    solveEdgeSprings(vertices, edges, weights, vertexScales) {
+        const corrections = vertices.map(
+            () => ({ x: 0, y: 0, z: 0 })
+        );
+
+        edges.forEach(edge => {
+            const weightA = weights[edge.a];
+            const weightB = weights[edge.b];
+            const totalWeight = weightA + weightB;
+            if (totalWeight === 0) {
+                return;
+            }
+
+            const a = vertices[edge.a];
+            const b = vertices[edge.b];
+            const difference = this.subtract(b, a);
+            const distance = this.length(difference);
+            if (distance < 0.000001) {
+                return;
+            }
+
+            const direction = this.normalize(difference);
+            const extension =
+                (distance - edge.restLength) * this.springStiffness;
+            const moveA = extension * weightA / totalWeight;
+            const moveB = extension * weightB / totalWeight;
+
+            corrections[edge.a].x += direction.x * moveA;
+            corrections[edge.a].y += direction.y * moveA;
+            corrections[edge.a].z += direction.z * moveA;
+            corrections[edge.b].x -= direction.x * moveB;
+            corrections[edge.b].y -= direction.y * moveB;
+            corrections[edge.b].z -= direction.z * moveB;
+        });
+
+        corrections.forEach((correction, index) => {
+            const length = this.length(correction);
+            const maximumStep =
+                vertexScales[index] * this.springStepLimitRatio;
+            const scale =
+                length > maximumStep
+                    ? maximumStep / length
+                    : 1;
+
+            vertices[index].x += correction.x * scale;
+            vertices[index].y += correction.y * scale;
+            vertices[index].z += correction.z * scale;
+        });
+    }
+
+    calculateMaxMovement(vertices, previousPositions) {
+        let maximum = 0;
+        vertices.forEach((vertex, index) => {
+            maximum = Math.max(
+                maximum,
+                this.distance(vertex, previousPositions[index])
+            );
+        });
+        return maximum;
+    }
+
+    applyBending(vertices, neighbors, weights, poleVertices) {
+        const positions = vertices.map(
+            vertex => ({ x: vertex.x, y: vertex.y, z: vertex.z })
+        );
+
+        vertices.forEach((vertex, index) => {
+            const adjacent = neighbors[index];
+            if (weights[index] === 0 || adjacent.length < 3) {
+                return;
+            }
+
+            const average = adjacent.reduce(
+                (sum, neighborIndex) => {
+                    sum.x += positions[neighborIndex].x;
+                    sum.y += positions[neighborIndex].y;
+                    sum.z += positions[neighborIndex].z;
+                    return sum;
+                },
+                { x: 0, y: 0, z: 0 }
+            );
+            average.x /= adjacent.length;
+            average.y /= adjacent.length;
+            average.z /= adjacent.length;
+
+            const poleMultiplier =
+                poleVertices.has(index)
+                    ? this.poleBendingMultiplier
+                    : 1;
+            const amount =
+                this.bendingStiffness * weights[index] * poleMultiplier;
+
+            vertex.x += (average.x - positions[index].x) * amount;
+            vertex.y += (average.y - positions[index].y) * amount;
+            vertex.z += (average.z - positions[index].z) * amount;
+        });
+    }
+
+    solveEdgeBounds(vertices, edges, vertexWeights, iterations) {
+        for (let iteration = 0; iteration < iterations; iteration++) {
+            let changed = false;
+
+            edges.forEach(edge => {
+                const a = vertices[edge.a];
+                const b = vertices[edge.b];
+                const weightA = vertexWeights[edge.a];
+                const weightB = vertexWeights[edge.b];
+                const totalWeight = weightA + weightB;
+
+                if (totalWeight === 0) {
+                    return;
+                }
+
+                let direction = this.subtract(b, a);
+                let distance = this.length(direction);
+
+                if (distance < 0.000001) {
+                    direction = edge.direction;
+                    distance = 0;
+                } else {
+                    direction = this.normalize(direction);
+                }
+
+                const targetLength =
+                    distance < edge.minimumLength
+                        ? edge.minimumLength
+                        : distance > edge.maximumLength
+                            ? edge.maximumLength
+                            : distance;
+
+                if (targetLength === distance) {
+                    return;
+                }
+
+                const correction = targetLength - distance;
+                const moveA = weightA / totalWeight;
+                const moveB = weightB / totalWeight;
+
+                a.x -= direction.x * correction * moveA;
+                a.y -= direction.y * correction * moveA;
+                a.z -= direction.z * correction * moveA;
+                b.x += direction.x * correction * moveB;
+                b.y += direction.y * correction * moveB;
+                b.z += direction.z * correction * moveB;
+                changed = true;
+            });
+
+            if (!changed) {
+                return;
+            }
+        }
+    }
+
+    validateEdgeBounds(vertices, edges) {
+        edges.forEach(edge => {
+            const distance =
+                this.distance(vertices[edge.a], vertices[edge.b]);
+            const tolerance =
+                Math.max(edge.maximumLength, 1) * 0.001;
+
+            if (
+                distance < edge.minimumLength - tolerance ||
+                distance > edge.maximumLength + tolerance
+            ) {
+                throw new Error(
+                    "Stuffing inflation could not satisfy mesh edge bounds"
+                );
+            }
+        });
+    }
+
+    syncGraphPositions(mesh) {
+        const positions = new Map(
+            mesh.vertices.map(vertex => [vertex.id, vertex])
+        );
+
+        [...(mesh.stitches || []), ...(mesh.constraintNodes || [])]
+            .forEach(node => {
+                const position = positions.get(node.id);
+                if (!position) {
+                    return;
+                }
+
+                node.x = position.x;
+                node.y = position.y;
+                node.z = position.z;
+            });
+    }
+
+    signedTetrahedronVolume(a, b, c) {
+        return (
+            a.x * (b.y * c.z - b.z * c.y) +
+            a.y * (b.z * c.x - b.x * c.z) +
+            a.z * (b.x * c.y - b.y * c.x)
+        ) / 6;
+    }
+
+    subtract(a, b) {
+        return {
+            x: a.x - b.x,
+            y: a.y - b.y,
+            z: a.z - b.z
+        };
+    }
+
+    cross(a, b) {
+        return {
+            x: a.y * b.z - a.z * b.y,
+            y: a.z * b.x - a.x * b.z,
+            z: a.x * b.y - a.y * b.x
+        };
+    }
+
+    normalize(vector) {
+        const length = this.length(vector);
+        return length < 0.000001
+            ? { x: 0, y: 0, z: 0 }
+            : {
+                x: vector.x / length,
+                y: vector.y / length,
+                z: vector.z / length
+            };
+    }
+
+    length(vector) {
+        return Math.sqrt(
+            vector.x * vector.x +
+            vector.y * vector.y +
+            vector.z * vector.z
+        );
+    }
+
+    distance(a, b) {
+        return this.length(this.subtract(a, b));
+    }
+}
+
+window.StitchStuffingInflator = StitchStuffingInflator;

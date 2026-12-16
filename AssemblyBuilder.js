@@ -191,9 +191,13 @@ class AssemblyBuilder {
             vertex => {
 
                 vertex.id =
-                    idMap.get(
+                    idMap.has(
                         vertex.id
-                    );
+                    )
+                        ? idMap.get(
+                            vertex.id
+                        )
+                        : vertex.id;
             }
         );
 
@@ -203,10 +207,13 @@ class AssemblyBuilder {
 
                     triangle.map(
                         vertexId =>
-
-                            idMap.get(
+                            idMap.has(
                                 vertexId
                             )
+                                ? idMap.get(
+                                    vertexId
+                                )
+                                : vertexId
                     )
             ) ?? [];
     }

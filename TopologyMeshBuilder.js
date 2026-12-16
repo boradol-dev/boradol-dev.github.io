@@ -9,6 +9,10 @@ class TopologyMeshBuilder {
 
         graph.stitches.forEach(
             parentA => {
+                if (parentA.type === "CHAIN") {
+                    return;
+                }
+
                 const parentBId = roundEdgeMap.get( parentA.id );
 
                 if ( !parentBId ) {
@@ -30,8 +34,158 @@ class TopologyMeshBuilder {
         );
 
         this.createConstraintFaces(graph);
+        this.createOvalFoundationFaces(graph);
 
         return graph;
+    }
+    createOvalFoundationFaces(graph) {
+        const ovalRound =
+            graph.rounds.find(
+                round =>
+                    graph.stitches
+                        .filter(
+                            stitch =>
+                                stitch.round === round.round &&
+                                stitch.chainAnchorIndex !== undefined
+                        )
+                        .length > 0
+            );
+
+        if (!ovalRound) {
+            return;
+        }
+
+        const stitches =
+            ovalRound.stitchIds
+                .map(
+                    id =>
+                        graph.stitches.find(
+                            stitch =>
+                                stitch.id === id
+                        )
+                )
+                .filter(
+                    stitch =>
+                        stitch
+                );
+
+        if (stitches.length < 3) {
+            return;
+        }
+
+        const chainStitches = new Map(
+            graph.chainNodes.map(
+                node => [
+                    node.index,
+                    graph.stitches.find(
+                        stitch =>
+                            stitch.id === node.stitchId
+                    )
+                ]
+            )
+        );
+        const findStitch = (anchorIndex, side, type) =>
+            stitches.find(
+                stitch =>
+                    stitch.chainAnchorIndex === anchorIndex &&
+                    stitch.chainSide === side &&
+                    (!type || stitch.type === type)
+            );
+        const findCluster = (anchorIndex, side, type) =>
+            stitches
+                .filter(
+                    stitch =>
+                        stitch.chainAnchorIndex === anchorIndex &&
+                        stitch.chainSide === side &&
+                        stitch.type === type
+                )
+                .sort(
+                    (a, b) =>
+                        a.chainClusterIndex - b.chainClusterIndex
+                );
+        const chain = index => chainStitches.get(index);
+        const front = index => findStitch(index, "front", "SC");
+        const back = index => findStitch(index, "back", "SC");
+        const startCluster = findCluster(2, "back", "INC");
+        const endCluster = findCluster(6, "front", "SC3");
+        const required = [
+            chain(2), chain(3), chain(4), chain(5), chain(6),
+            front(2), front(3), front(4), front(5),
+            back(3), back(4), back(5),
+            ...startCluster,
+            ...endCluster
+        ];
+
+        if (required.some(item => !item) ||
+            startCluster.length !== 2 ||
+            endCluster.length !== 3) {
+            throw new Error(
+                "Oval foundation mesh requires five chain anchors, two start stitches, and three end stitches"
+            );
+        }
+
+        const addTriangle = (a, b, c) => {
+            const abX = b.x - a.x;
+            const abZ = b.z - a.z;
+            const acX = c.x - a.x;
+            const acZ = c.z - a.z;
+            const normalY = abZ * acX - abX * acZ;
+
+            if (Math.abs(normalY) < 0.0001) {
+                throw new Error(
+                    "Oval foundation contains a degenerate triangle"
+                );
+            }
+
+            graph.triangles.push(
+                normalY > 0
+                    ? [a.id, b.id, c.id]
+                    : [a.id, c.id, b.id]
+            );
+        };
+        const addQuad = (a, b, c, d) => {
+            addTriangle(a, b, c);
+            addTriangle(a, c, d);
+        };
+
+        addQuad(chain(2), chain(3), front(3), front(2));
+        addQuad(chain(3), chain(4), front(4), front(3));
+        addQuad(chain(4), chain(5), front(5), front(4));
+
+        addTriangle(chain(5), chain(6), front(5));
+        addTriangle(chain(6), chain(5), back(5));
+        addQuad(chain(3), chain(4), back(4), back(3));
+        addQuad(chain(4), chain(5), back(5), back(4));
+        addTriangle(chain(2), chain(3), back(3));
+
+        const startBoundary = [
+            back(3),
+            startCluster[0],
+            startCluster[1],
+            front(2)
+        ];
+        for (let i = 0; i < startBoundary.length - 1; i++) {
+            addTriangle(
+                chain(2),
+                startBoundary[i],
+                startBoundary[i + 1]
+            );
+        }
+
+        const endBoundary = [
+            front(5),
+            endCluster[0],
+            endCluster[1],
+            endCluster[2],
+            back(5)
+        ];
+        for (let i = 0; i < endBoundary.length - 1; i++) {
+            addTriangle(
+                chain(6),
+                endBoundary[i],
+                endBoundary[i + 1]
+            );
+        }
     }
     createConstraintFaces(graph) {
         const roundEdgeMap = this.buildRoundEdgeMap(graph);
@@ -210,6 +364,10 @@ class TopologyMeshBuilder {
                 c2[0]
             ]
         );
+
+        if (c1[0] === c2[0]) {
+            return;
+        }
 
         mesh.triangles.push(
             [
