@@ -234,6 +234,55 @@ const originalPositions = new Map(
         ])
 );
 new StitchStuffingInflator().build(mesh);
+const positionById = new Map(
+    mesh.vertices.map(vertex => [vertex.id, vertex])
+);
+const stitchConnectionEdges = new Map();
+for (const edge of [...graph.parentEdges, ...graph.roundEdges]) {
+    if (edge.from === edge.to) {
+        continue;
+    }
+
+    const key = [edge.from, edge.to].sort((a, b) => a - b).join(":");
+    stitchConnectionEdges.set(key, [edge.from, edge.to]);
+}
+const connectionLengths = [...stitchConnectionEdges.values()].map(
+    ([from, to]) => {
+        const a = positionById.get(from);
+        const b = positionById.get(to);
+        return Math.hypot(
+            b.x - a.x,
+            b.y - a.y,
+            b.z - a.z
+        );
+    }
+);
+assert.ok(connectionLengths.every(
+    length => length >= 14.99 && length <= 20.01
+));
+const stitchConnectionKeys = new Set(stitchConnectionEdges.keys());
+const unconstrainedDiagonalLengths = [];
+for (const triangle of mesh.triangles) {
+    for (let index = 0; index < triangle.length; index++) {
+        const from = triangle[index];
+        const to = triangle[(index + 1) % triangle.length];
+        const key = [from, to].sort((a, b) => a - b).join(":");
+        if (stitchConnectionKeys.has(key)) {
+            continue;
+        }
+
+        const a = positionById.get(from);
+        const b = positionById.get(to);
+        unconstrainedDiagonalLengths.push(
+            Math.hypot(
+                b.x - a.x,
+                b.y - a.y,
+                b.z - a.z
+            )
+        );
+    }
+}
+assert.ok(unconstrainedDiagonalLengths.some(length => length > 20.01));
 const frontBridge = graph.stitches.filter(
     stitch => stitch.joinSegment === "bridgeFront"
 );
@@ -264,7 +313,7 @@ const rightCenterAfterStuffing = rightStitches.reduce(
 assert.ok(rightCenterAfterStuffing - leftCenterAfterStuffing > 100);
 assert.ok(
     Math.max(...frontBridge.map(stitch => stitch.x)) -
-    Math.min(...frontBridge.map(stitch => stitch.x)) < 31
+    Math.min(...frontBridge.map(stitch => stitch.x)) < 40.1
 );
 
 assert.throws(

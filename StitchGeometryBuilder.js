@@ -344,7 +344,16 @@ class StitchGeometryBuilder {
         });
 
         const count = stitches.length;
-        const circleRadius = count * 20 / (Math.PI * 2);
+        const spacing = 20;
+        if (!Number.isFinite(totalLength) || totalLength < 0.0001) {
+            throw new Error(
+                "Joined contour must have a finite, non-zero perimeter"
+            );
+        }
+
+        const targetPerimeter = count * spacing;
+        const contourScale = targetPerimeter / totalLength;
+        const circleRadius = count * spacing / (Math.PI * 2);
         const center = contour.reduce(
             (sum, point) => ({
                 x: sum.x + point.x / contour.length,
@@ -358,7 +367,7 @@ class StitchGeometryBuilder {
         );
         const circleBlend = 0.08;
 
-        stitches.forEach((stitch, index) => {
+        const ringPositions = stitches.map((stitch, index) => {
             const targetLength = totalLength * index / count;
             const segmentIndex = perimeter.findIndex(
                 item => targetLength <= item.endLength
@@ -373,20 +382,52 @@ class StitchGeometryBuilder {
             const ratio = segmentLength === 0
                 ? 0
                 : (targetLength - segment.startLength) / segmentLength;
-            const contourX =
+            const sampledContourX =
                 segment.point.x + (next.x - segment.point.x) * ratio;
-            const contourZ =
+            const sampledContourZ =
                 segment.point.z + (next.z - segment.point.z) * ratio;
+            const contourX =
+                center.x + (sampledContourX - center.x) * contourScale;
+            const contourZ =
+                center.z + (sampledContourZ - center.z) * contourScale;
             const angle =
                 circleStartAngle + Math.PI * 2 * index / count;
             const circleX = center.x + Math.cos(angle) * circleRadius;
             const circleZ = center.z + Math.sin(angle) * circleRadius;
 
-            stitch.x =
-                contourX * (1 - circleBlend) + circleX * circleBlend;
-            stitch.z =
-                contourZ * (1 - circleBlend) + circleZ * circleBlend;
-            stitch.y = -(layerIndex * layerHeight);
+            return {
+                x: contourX * (1 - circleBlend) + circleX * circleBlend,
+                z: contourZ * (1 - circleBlend) + circleZ * circleBlend
+            };
+        });
+        const ringCenter = ringPositions.reduce(
+            (sum, point) => ({
+                x: sum.x + point.x / ringPositions.length,
+                z: sum.z + point.z / ringPositions.length
+            }),
+            { x: 0, z: 0 }
+        );
+        let ringPerimeter = 0;
+        ringPositions.forEach((point, index) => {
+            const next = ringPositions[(index + 1) % ringPositions.length];
+            ringPerimeter += Math.hypot(
+                next.x - point.x,
+                next.z - point.z
+            );
+        });
+        if (!Number.isFinite(ringPerimeter) || ringPerimeter < 0.0001) {
+            throw new Error(
+                "Joined round must have a finite, non-zero perimeter"
+            );
+        }
+
+        const ringScale = targetPerimeter / ringPerimeter;
+        ringPositions.forEach((point, index) => {
+            stitches[index].x =
+                ringCenter.x + (point.x - ringCenter.x) * ringScale;
+            stitches[index].z =
+                ringCenter.z + (point.z - ringCenter.z) * ringScale;
+            stitches[index].y = -(layerIndex * layerHeight);
         });
     }
 

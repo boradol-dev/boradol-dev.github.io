@@ -11,8 +11,8 @@ class StitchStuffingInflator {
         this.constraintIterations = 8;
         this.bendingStiffness = 0.015;
         this.poleBendingMultiplier = 3;
-        this.minimumEdgeRatio = 0.55;
-        this.maximumEdgeRatio = 1.5;
+        this.minimumStitchDistance = 10;
+        this.maximumStitchDistance = 15;
         this.lastIterations = 0;
         this.lastMaxMovement = 0;
         this.converged = false;
@@ -70,6 +70,12 @@ class StitchStuffingInflator {
             this.orientTriangles(mesh.vertices, triangles);
         const edges =
             this.createEdges(mesh.vertices, orientedTriangles);
+        const stitchConnections =
+            this.createStitchConnectionEdges(
+                mesh,
+                vertexIndexById,
+                mesh.vertices
+            );
         const vertexWeights =
             this.createVertexWeights(mesh, vertexIndexById);
         const poleVertices =
@@ -121,7 +127,7 @@ class StitchStuffingInflator {
 
             this.solveEdgeBounds(
                 mesh.vertices,
-                edges,
+                stitchConnections,
                 vertexWeights,
                 this.constraintIterations
             );
@@ -135,7 +141,7 @@ class StitchStuffingInflator {
 
             this.solveEdgeBounds(
                 mesh.vertices,
-                edges,
+                stitchConnections,
                 vertexWeights,
                 this.constraintIterations
             );
@@ -164,11 +170,11 @@ class StitchStuffingInflator {
 
         this.solveEdgeBounds(
             mesh.vertices,
-            edges,
+            stitchConnections,
             vertexWeights,
-            this.constraintIterations * 8
+            this.constraintIterations * 16
         );
-        this.validateEdgeBounds(mesh.vertices, edges);
+        this.validateEdgeBounds(mesh.vertices, stitchConnections);
 
         mesh.triangles = orientedTriangles.map(
             triangle =>
@@ -373,14 +379,71 @@ class StitchStuffingInflator {
                     a: low,
                     b: high,
                     restLength: distance * this.springRestLengthRatio,
-                    minimumLength: distance * this.minimumEdgeRatio,
-                    maximumLength: distance * this.maximumEdgeRatio,
                     faceCount: 1,
                     direction: this.normalize(
                         this.subtract(vertices[high], vertices[low])
                     )
                 });
             }
+        });
+
+        return Array.from(edgeMap.values());
+    }
+
+    createStitchConnectionEdges(mesh, vertexIndexById, vertices) {
+        if (
+            !Number.isFinite(this.minimumStitchDistance) ||
+            !Number.isFinite(this.maximumStitchDistance) ||
+            this.minimumStitchDistance < 0 ||
+            this.maximumStitchDistance < this.minimumStitchDistance
+        ) {
+            throw new Error(
+                "Stitch connection distance bounds are invalid"
+            );
+        }
+
+        const edgeMap = new Map();
+        const connections = [
+            ...(mesh.parentEdges || []),
+            ...(mesh.roundEdges || [])
+        ];
+
+        connections.forEach(connection => {
+            const from = vertexIndexById.get(connection.from);
+            const to = vertexIndexById.get(connection.to);
+            if (from === undefined || to === undefined) {
+                throw new Error(
+                    "Stitch connection references a missing mesh vertex"
+                );
+            }
+
+            if (from === to) {
+                return;
+            }
+
+            const low = Math.min(from, to);
+            const high = Math.max(from, to);
+            const key = `${low}:${high}`;
+            if (edgeMap.has(key)) {
+                return;
+            }
+
+            const distance = this.distance(vertices[low], vertices[high]);
+            if (!Number.isFinite(distance) || distance < 0.0001) {
+                throw new Error(
+                    `Stitch connection between vertices ${low} and ${high} has an invalid length`
+                );
+            }
+
+            edgeMap.set(key, {
+                a: low,
+                b: high,
+                minimumLength: this.minimumStitchDistance,
+                maximumLength: this.maximumStitchDistance,
+                direction: this.normalize(
+                    this.subtract(vertices[high], vertices[low])
+                )
+            });
         });
 
         return Array.from(edgeMap.values());

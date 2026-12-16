@@ -88,6 +88,30 @@ const graphs = project.projectParts.map(partDocument => {
 });
 
 const bodyGraph = graphs.find(graph => graph.part === "body-leg");
+const headGraph = graphs.find(graph => graph.part === "head-oval");
+const ringPerimeter = (graph, roundNumber) => {
+    const round = graph.rounds.find(item => item.round === roundNumber);
+    const stitchMap = new Map(
+        graph.stitches.map(stitch => [stitch.id, stitch])
+    );
+    const points = round.stitchIds.map(id => stitchMap.get(id));
+
+    return points.reduce((perimeter, point, index) => {
+        const next = points[(index + 1) % points.length];
+        return perimeter + Math.hypot(
+            next.x - point.x,
+            next.y - point.y,
+            next.z - point.z
+        );
+    }, 0);
+};
+const headClosingPerimeter = ringPerimeter(headGraph, 11);
+const bodyMountPerimeter =
+    ringPerimeter(bodyGraph, bodyGraph.mount.round);
+assert.ok(
+    Math.abs(bodyMountPerimeter / headClosingPerimeter - 1) < 0.05,
+    "The body mount ring should match the head closing ring size"
+);
 const bodyVerticesById = new Map(
     bodyGraph.vertices.map(vertex => [vertex.id, vertex])
 );
@@ -116,7 +140,7 @@ assert.equal(
     bodyGraph.stitches.filter(stitch => stitch.type === "JLEG").length,
     30
 );
-assert.equal(bodyGraph.mount.round, 16);
+assert.equal(bodyGraph.mount.round, 17);
 const bodyR1 = bodyGraph.rounds.find(
     round => round.round === bodyGraph.joinFoundation.bodyRound
 );
