@@ -26,8 +26,11 @@ class PartMountInfoBuilder {
     }
 
     getOppositeRound( graph, mountRound ) {
-        const firstRound = graph.rounds[0];
-        const lastRound = graph.rounds[ graph.rounds.length - 1 ];
+        const crochetRounds = graph.rounds.filter(
+            round => round.round > 0
+        );
+        const firstRound = crochetRounds[0];
+        const lastRound = crochetRounds[ crochetRounds.length - 1 ];
 
         if ( mountRound.round === firstRound.round ) {
             return lastRound;

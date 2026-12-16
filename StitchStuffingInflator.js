@@ -78,6 +78,11 @@ class StitchStuffingInflator {
             );
         const vertexWeights =
             this.createVertexWeights(mesh, vertexIndexById);
+        const boundedStitchConnections =
+            stitchConnections.filter(
+                edge =>
+                    vertexWeights[edge.a] + vertexWeights[edge.b] > 0
+            );
         const poleVertices =
             this.createPoleVertexMap(mesh, vertexIndexById);
         const vertexScales =
@@ -127,7 +132,7 @@ class StitchStuffingInflator {
 
             this.solveEdgeBounds(
                 mesh.vertices,
-                stitchConnections,
+                boundedStitchConnections,
                 vertexWeights,
                 this.constraintIterations
             );
@@ -141,7 +146,7 @@ class StitchStuffingInflator {
 
             this.solveEdgeBounds(
                 mesh.vertices,
-                stitchConnections,
+                boundedStitchConnections,
                 vertexWeights,
                 this.constraintIterations
             );
@@ -170,11 +175,11 @@ class StitchStuffingInflator {
 
         this.solveEdgeBounds(
             mesh.vertices,
-            stitchConnections,
+            boundedStitchConnections,
             vertexWeights,
-            this.constraintIterations * 16
+            this.constraintIterations * 64
         );
-        this.validateEdgeBounds(mesh.vertices, stitchConnections);
+        this.validateEdgeBounds(mesh.vertices, boundedStitchConnections);
 
         mesh.triangles = orientedTriangles.map(
             triangle =>

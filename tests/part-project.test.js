@@ -61,6 +61,32 @@ assert.throws(
     /references missing @part 'ear'/
 );
 
+const dataDirectory = path.join(__dirname, "..", "data");
+const foxPatternFile = fs.readdirSync(dataDirectory).find(file =>
+    file.endsWith(".json") &&
+    fs.readFileSync(path.join(dataDirectory, file), "utf8")
+        .includes("@part fox-tail")
+);
+assert.ok(foxPatternFile);
+const foxPattern = JSON.parse(
+    fs.readFileSync(path.join(dataDirectory, foxPatternFile), "utf8")
+);
+const foxProject = new AmiParser().parse(
+    new AmiTokenizer().tokenize(foxPattern.content)
+);
+const foxTailDocument = foxProject.projectParts.find(
+    part => part.part === "fox-tail"
+);
+const foxTailGraph = new StitchGraphBuilder().build(foxTailDocument);
+new StitchGeometryBuilder().build(foxTailGraph);
+const foxTailMount = new PartMountInfoBuilder().build(foxTailGraph);
+assert.equal(foxTailMount.mountRound, 1);
+assert.equal(
+    foxTailMount.oppositeRound,
+    foxTailGraph.rounds[foxTailGraph.rounds.length - 1].round
+);
+assert.notEqual(foxTailMount.oppositeRound, 0);
+
 const graphs = project.projectParts.map(partDocument => {
     const graph = new StitchGraphBuilder().build(partDocument);
     new StitchGeometryBuilder().build(graph);

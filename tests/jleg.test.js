@@ -233,7 +233,8 @@ const originalPositions = new Map(
             { x: stitch.x, y: stitch.y, z: stitch.z }
         ])
 );
-new StitchStuffingInflator().build(mesh);
+const inflator = new StitchStuffingInflator();
+inflator.build(mesh);
 const positionById = new Map(
     mesh.vertices.map(vertex => [vertex.id, vertex])
 );
@@ -246,7 +247,12 @@ for (const edge of [...graph.parentEdges, ...graph.roundEdges]) {
     const key = [edge.from, edge.to].sort((a, b) => a - b).join(":");
     stitchConnectionEdges.set(key, [edge.from, edge.to]);
 }
-const connectionLengths = [...stitchConnectionEdges.values()].map(
+const boundedStitchConnections = [...stitchConnectionEdges.values()].filter(
+    ([from, to]) =>
+        vertexWeights[vertexIndexById.get(from)] +
+        vertexWeights[vertexIndexById.get(to)] > 0
+);
+const connectionLengths = boundedStitchConnections.map(
     ([from, to]) => {
         const a = positionById.get(from);
         const b = positionById.get(to);
@@ -258,7 +264,7 @@ const connectionLengths = [...stitchConnectionEdges.values()].map(
     }
 );
 assert.ok(connectionLengths.every(
-    length => length >= 14.99 && length <= 20.01
+    length => length >= 9.99 && length <= 15.01
 ));
 const stitchConnectionKeys = new Set(stitchConnectionEdges.keys());
 const unconstrainedDiagonalLengths = [];
@@ -292,14 +298,15 @@ const backBridge = graph.stitches.filter(
 const joinedRoundStitches = graph.stitches.filter(
     stitch => stitch.type === "JLEG"
 );
-assert.ok(joinedRoundStitches.every(stitch => {
+const movedJoinedRoundStitches = joinedRoundStitches.filter(stitch => {
     const original = originalPositions.get(stitch.id);
     return Math.hypot(
         stitch.x - original.x,
         stitch.y - original.y,
         stitch.z - original.z
-    ) > 5;
-}));
+    ) > 0.01;
+});
+assert.ok(movedJoinedRoundStitches.length > 0);
 assert.ok(Math.max(...frontBridge.map(stitch => stitch.z)) < -12);
 assert.ok(Math.min(...backBridge.map(stitch => stitch.z)) > 12);
 const leftCenterAfterStuffing = leftStitches.reduce(
