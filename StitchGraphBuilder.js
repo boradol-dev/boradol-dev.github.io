@@ -23,6 +23,14 @@ class StitchGraphBuilder {
             chainCursor: null,
             chainDirection: null,
             isOvalFoundation: false,
+            joinFoundation: document.join
+                ? {
+                    ...document.join,
+                    chainAnchors: [],
+                    anchors: null,
+                    stitches: null
+                }
+                : null,
             
             constraintNodes: [],
             constraintEdges: [],
@@ -160,6 +168,25 @@ class StitchGraphBuilder {
                         type: "MR"
                     });
                 }
+                break;
+
+            case "JLEG":
+                if (
+                    !graph.joinFoundation ||
+                    roundNumber !== 1 ||
+                    previousRound.length !== 0 ||
+                    currentRound.length !== 0
+                ) {
+                    throw new Error(
+                        "JLEG can only create the first round of a declared joined-leg foundation"
+                    );
+                }
+
+                this.createJoinedLegRound(
+                    roundNumber,
+                    graph,
+                    currentRound
+                );
                 break;
 
             case "END":
@@ -458,6 +485,123 @@ class StitchGraphBuilder {
         }
 
         return parentIndex;
+    }
+
+    createJoinedLegRound(roundNumber, graph, currentRound) {
+        const foundation = graph.joinFoundation;
+        const createAnchorSegment = (name, count, type) => {
+            const ids = [];
+
+            for (let index = 0; index < count; index++) {
+                const stitch = this.createStitch(
+                    -1,
+                    type,
+                    []
+                );
+                stitch.joinSegment = name;
+                stitch.joinIndex = index;
+                stitch.joinFoundationAnchor = true;
+                stitch.fixed = true;
+                graph.stitches.push(stitch);
+                ids.push(stitch.id);
+            }
+
+            return ids;
+        };
+
+        const leftAnchorIds =
+            createAnchorSegment("left", foundation.left.count, "JOIN_LOOP");
+        const chainAnchorIds =
+            createAnchorSegment("chain", foundation.chainCount, "JOIN_CHAIN");
+        const rightAnchorIds =
+            createAnchorSegment("right", foundation.right.count, "JOIN_LOOP");
+
+        foundation.anchors = {
+            left: leftAnchorIds,
+            chain: chainAnchorIds,
+            right: rightAnchorIds
+        };
+
+        const leftAnchors =
+            leftAnchorIds.map(id => graph.stitches.find(item => item.id === id));
+        const chainAnchors =
+            chainAnchorIds.map(id => graph.stitches.find(item => item.id === id));
+        const rightAnchors =
+            rightAnchorIds.map(id => graph.stitches.find(item => item.id === id));
+
+        this.createRoundEdges(leftAnchors, graph);
+        this.createRoundEdges(rightAnchors, graph);
+
+        graph.parentEdges.push({
+            from: leftAnchors[0].id,
+            to: chainAnchors[0].id,
+            type: "JOIN"
+        });
+        for (let index = 0; index < chainAnchors.length - 1; index++) {
+            graph.parentEdges.push({
+                from: chainAnchors[index].id,
+                to: chainAnchors[index + 1].id,
+                type: "CH"
+            });
+        }
+        graph.parentEdges.push({
+            from: chainAnchors[chainAnchors.length - 1].id,
+            to: rightAnchors[0].id,
+            type: "JOIN"
+        });
+
+        const createSegment = (name, parents) => {
+            const ids = [];
+
+            parents.forEach((parent, index) => {
+                const stitch = this.createStitch(
+                    roundNumber,
+                    "JLEG",
+                    [parent.id]
+                );
+                stitch.joinSegment = name;
+                stitch.joinIndex = index;
+                stitch.inflationWeight = 0.35;
+                graph.stitches.push(stitch);
+                currentRound.push(stitch);
+                graph.parentEdges.push({
+                    from: parent.id,
+                    to: stitch.id,
+                    type: "JLEG"
+                });
+                ids.push(stitch.id);
+            });
+
+            return ids;
+        };
+
+        const leftIds = createSegment("left", leftAnchors);
+        const frontBridgeIds = createSegment("bridgeFront", chainAnchors);
+        const rightIds = createSegment("right", rightAnchors);
+        const backBridgeIds = createSegment(
+            "bridgeBack",
+            [...chainAnchors].reverse()
+        );
+
+        foundation.stitches = {
+            left: leftIds,
+            bridgeFront: frontBridgeIds,
+            right: rightIds,
+            bridgeBack: backBridgeIds
+        };
+
+        for (const leg of [
+            { definition: foundation.left, stitchIds: leftAnchorIds },
+            { definition: foundation.right, stitchIds: rightAnchorIds }
+        ]) {
+            const [type, tag] = leg.definition.attachment.split(":");
+            graph.attachments.push({
+                id: leg.definition.attachment,
+                type,
+                tag,
+                stitchIds: leg.stitchIds
+            });
+        }
     }
 
     processAttachment( op, graph, currentRound ) {

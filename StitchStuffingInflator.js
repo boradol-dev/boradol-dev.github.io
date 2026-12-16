@@ -401,6 +401,18 @@ class StitchStuffingInflator {
                 weights[index] = 0.12;
             } else if (stitch.fixed) {
                 weights[index] = 0;
+            } else if (stitch.inflationWeight !== undefined) {
+                if (
+                    !Number.isFinite(stitch.inflationWeight) ||
+                    stitch.inflationWeight < 0 ||
+                    stitch.inflationWeight > 1
+                ) {
+                    throw new Error(
+                        `Invalid inflation weight for stitch '${stitch.id}'`
+                    );
+                }
+
+                weights[index] = stitch.inflationWeight;
             }
         });
 

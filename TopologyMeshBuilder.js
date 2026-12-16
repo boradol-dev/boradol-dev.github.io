@@ -9,7 +9,11 @@ class TopologyMeshBuilder {
 
         graph.stitches.forEach(
             parentA => {
-                if (parentA.type === "CHAIN") {
+                if (
+                    parentA.type === "CHAIN" ||
+                    parentA.type === "JOIN_LOOP" ||
+                    parentA.type === "JOIN_CHAIN"
+                ) {
                     return;
                 }
 
@@ -35,8 +39,124 @@ class TopologyMeshBuilder {
 
         this.createConstraintFaces(graph);
         this.createOvalFoundationFaces(graph);
+        this.createJoinedLegFoundationFaces(graph);
 
         return graph;
+    }
+    createJoinedLegFoundationFaces(graph) {
+        const foundation = graph.joinFoundation;
+        if (!foundation || !foundation.anchors || !foundation.stitches) {
+            return;
+        }
+
+        const stitchMap = new Map(
+            graph.stitches.map(stitch => [stitch.id, stitch])
+        );
+        const getStitches = ids =>
+            ids.map(id => stitchMap.get(id));
+        const leftAnchors = getStitches(foundation.anchors.left);
+        const chainAnchors = getStitches(foundation.anchors.chain);
+        const rightAnchors = getStitches(foundation.anchors.right);
+        const leftRound = getStitches(foundation.stitches.left);
+        const frontBridge = getStitches(foundation.stitches.bridgeFront);
+        const rightRound = getStitches(foundation.stitches.right);
+        const backBridge = getStitches(foundation.stitches.bridgeBack);
+
+        if (
+            [
+                ...leftAnchors,
+                ...chainAnchors,
+                ...rightAnchors,
+                ...leftRound,
+                ...frontBridge,
+                ...rightRound,
+                ...backBridge
+            ].some(stitch => !stitch)
+        ) {
+            throw new Error(
+                "Joined-leg foundation contains a missing stitch"
+            );
+        }
+
+        const addQuad = (parentA, parentB, childA, childB) => {
+            graph.triangles.push(
+                [parentA.id, parentB.id, childB.id],
+                [parentA.id, childB.id, childA.id]
+            );
+        };
+
+        for (let index = 0; index < leftAnchors.length - 1; index++) {
+            addQuad(
+                leftAnchors[index],
+                leftAnchors[index + 1],
+                leftRound[index],
+                leftRound[index + 1]
+            );
+        }
+        for (let index = 0; index < rightAnchors.length - 1; index++) {
+            addQuad(
+                rightAnchors[index],
+                rightAnchors[index + 1],
+                rightRound[index],
+                rightRound[index + 1]
+            );
+        }
+
+        const lastChainIndex = chainAnchors.length - 1;
+        addQuad(
+            leftAnchors[leftAnchors.length - 1],
+            chainAnchors[0],
+            leftRound[leftRound.length - 1],
+            frontBridge[0]
+        );
+        addQuad(
+            chainAnchors[0],
+            leftAnchors[0],
+            backBridge[backBridge.length - 1],
+            leftRound[0]
+        );
+        addQuad(
+            chainAnchors[lastChainIndex],
+            rightAnchors[0],
+            frontBridge[frontBridge.length - 1],
+            rightRound[0]
+        );
+        addQuad(
+            rightAnchors[rightAnchors.length - 1],
+            chainAnchors[lastChainIndex],
+            rightRound[rightRound.length - 1],
+            backBridge[0]
+        );
+
+        for (let index = 0; index < lastChainIndex; index++) {
+            addQuad(
+                chainAnchors[index],
+                chainAnchors[index + 1],
+                frontBridge[index],
+                frontBridge[index + 1]
+            );
+
+            const backIndex = backBridge.length - index - 1;
+            addQuad(
+                chainAnchors[index],
+                chainAnchors[index + 1],
+                backBridge[backIndex],
+                backBridge[backIndex - 1]
+            );
+        }
+
+        graph.triangles.push(
+            [
+                leftAnchors[leftAnchors.length - 1].id,
+                chainAnchors[0].id,
+                leftAnchors[0].id
+            ],
+            [
+                rightAnchors[rightAnchors.length - 1].id,
+                chainAnchors[lastChainIndex].id,
+                rightAnchors[0].id
+            ]
+        );
     }
     createOvalFoundationFaces(graph) {
         const ovalRound =

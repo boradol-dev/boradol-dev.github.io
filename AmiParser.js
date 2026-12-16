@@ -35,6 +35,7 @@ class AmiParser {
         const document = {
             part: null,
             mount: null,
+            join: null,
             rounds: [],
             parts: []
         };
@@ -71,8 +72,22 @@ class AmiParser {
                 continue;
             }
 
+            if (token.type === "JOIN_FOUNDATION") {
+                if (document.rounds.length > 0) {
+                    throw new Error("@join must appear before the first round");
+                }
+                if (document.join) {
+                    throw new Error("Only one @join declaration is allowed");
+                }
+
+                document.join = this.advance().value;
+                continue;
+            }
+
             throw new Error( `Unexpected token '${token.type}'` );
         }
+
+        this.validateJoin(document);
 
         // 1. 첫 라운드에 MR이 있으면 0라운드(START) 추가
         if (document.rounds.length > 0 && this.hasOperation(document.rounds[0].operations, "MR")) {
@@ -129,6 +144,52 @@ class AmiParser {
         }
 
         return document;
+    }
+
+    validateJoin(document) {
+        const joinedRounds = document.rounds.filter(
+            round => this.hasOperation(round.operations, "JLEG")
+        );
+
+        if (!document.join) {
+            if (joinedRounds.length > 0) {
+                throw new Error("JLEG requires an @join declaration");
+            }
+            return;
+        }
+
+        const { left, right, chainCount } = document.join;
+        if (
+            !left ||
+            !right ||
+            left.attachment === right.attachment ||
+            !Number.isInteger(left.count) ||
+            left.count < 3 ||
+            !Number.isInteger(right.count) ||
+            right.count < 3 ||
+            !Number.isInteger(chainCount) ||
+            chainCount < 1
+        ) {
+            throw new Error(
+                "@join requires two distinct attachment loops of at least 3 stitches and a positive chain count"
+            );
+        }
+
+        const firstRound = document.rounds[0];
+        const expectedCount =
+            left.count + right.count + chainCount * 2;
+        if (
+            document.rounds.length === 0 ||
+            firstRound.round.value !== 1 ||
+            firstRound.operations.length !== 1 ||
+            firstRound.operations[0].type !== "JLEG" ||
+            firstRound.expectedCount !== expectedCount ||
+            joinedRounds.length !== 1
+        ) {
+            throw new Error(
+                `@join requires R1: JLEG = ${expectedCount} as the first round`
+            );
+        }
     }
 
         // 첫 라운드의 operations 안에 MR이 있는지 검사 (그룹 내부까지 탐색)
@@ -221,6 +282,12 @@ class AmiParser {
                 return {
                     type: "SC3",
                     count: 3
+                };
+
+            case "JLEG":
+                this.advance();
+                return {
+                    type: "JLEG"
                 };
 
             case "COLOR":

@@ -6,9 +6,17 @@ class StitchGeometryBuilder {
 
         roundNumbers.forEach( ( roundNumber, layerIndex ) => {
                 const stitches = rounds.get( roundNumber );
+                if (
+                    graph.joinFoundation &&
+                    stitches.some(stitch => stitch.joinFoundationAnchor)
+                ) {
+                    this.layoutJoinedFoundation(stitches, graph);
+                    return;
+                }
+
                 this.layoutRound(
                     stitches,
-                    layerIndex,
+                    graph.joinFoundation ? layerIndex - 1 : layerIndex,
                     LAYER_HEIGHT,
                     graph
                 );
@@ -34,7 +42,84 @@ class StitchGeometryBuilder {
         return rounds;
     }
 
+    layoutJoinedFoundation(stitches, graph) {
+        const foundation = graph.joinFoundation;
+        const stitchMap = new Map(
+            stitches.map(stitch => [stitch.id, stitch])
+        );
+        const left = foundation.anchors.left.map(id => stitchMap.get(id));
+        const right = foundation.anchors.right.map(id => stitchMap.get(id));
+        const chain = foundation.anchors.chain.map(id => stitchMap.get(id));
+        const spacing = 20;
+        const leftRadius =
+            left.length * spacing / (Math.PI * 2);
+        const rightRadius =
+            right.length * spacing / (Math.PI * 2);
+        const bridgeLength = foundation.chainCount * spacing;
+        const centerDistance =
+            leftRadius + rightRadius + bridgeLength;
+        const leftCenter = -centerDistance / 2;
+        const rightCenter = centerDistance / 2;
+        const y = 10;
+
+        left.forEach((stitch, index) => {
+            const angle = Math.PI * 2 * index / left.length;
+            stitch.x = leftCenter + Math.cos(angle) * leftRadius;
+            stitch.z = Math.sin(angle) * leftRadius;
+            stitch.y = y;
+        });
+
+        right.forEach((stitch, index) => {
+            const angle = Math.PI + Math.PI * 2 * index / right.length;
+            stitch.x = rightCenter + Math.cos(angle) * rightRadius;
+            stitch.z = Math.sin(angle) * rightRadius;
+            stitch.y = y;
+        });
+
+        const leftJoinX = leftCenter + leftRadius;
+        const rightJoinX = rightCenter - rightRadius;
+        foundation.chainAnchors = chain.map((stitch, index) => {
+            const ratio = (index + 1) / (chain.length + 1);
+            stitch.x = leftJoinX + (rightJoinX - leftJoinX) * ratio;
+            stitch.y = y;
+            stitch.z = 0;
+
+            return {
+                index: index + 1,
+                x: stitch.x,
+                y: stitch.y,
+                z: stitch.z
+            };
+        });
+    }
+
     layoutRound( stitches, layerIndex, layerHeight, graph ) {
+        if (
+            graph.joinFoundation &&
+            stitches.some(stitch => stitch.joinSegment !== undefined)
+        ) {
+            this.layoutJoinedLegRound(
+                stitches,
+                layerIndex,
+                layerHeight,
+                graph
+            );
+            return;
+        }
+
+        if (
+            graph.joinFoundation &&
+            stitches[0]?.round > 1
+        ) {
+            this.layoutJoinedContinuationRound(
+                stitches,
+                layerIndex,
+                layerHeight,
+                graph
+            );
+            return;
+        }
+
         if ( stitches.some( stitch => stitch.chainAnchorIndex !== undefined ) ) {
             this.layoutOvalFoundation(
                 stitches,
@@ -67,6 +152,165 @@ class StitchGeometryBuilder {
             stitch.z = Math.sin( angle ) * radius;
             stitch.y = -( layerIndex * layerHeight );
         }
+    }
+
+    layoutJoinedLegRound(stitches, layerIndex, layerHeight, graph) {
+        const foundation = graph.joinFoundation;
+        const stitchMap = new Map(
+            stitches.map(stitch => [stitch.id, stitch])
+        );
+        const segments = foundation.stitches;
+        const left = segments.left.map(id => stitchMap.get(id));
+        const right = segments.right.map(id => stitchMap.get(id));
+        const frontBridge =
+            segments.bridgeFront.map(id => stitchMap.get(id));
+        const backBridge =
+            segments.bridgeBack.map(id => stitchMap.get(id));
+
+        const spacing = 20;
+        const leftRadius =
+            left.length * spacing / (Math.PI * 2);
+        const rightRadius =
+            right.length * spacing / (Math.PI * 2);
+        const bridgeLength = foundation.chainCount * spacing;
+        const centerDistance =
+            leftRadius + rightRadius + bridgeLength;
+        const leftCenter = -centerDistance / 2;
+        const rightCenter = centerDistance / 2;
+        const y = -(layerIndex * layerHeight);
+
+        left.forEach((stitch, index) => {
+            const angle = Math.PI * 2 * index / left.length;
+            stitch.x = leftCenter + Math.cos(angle) * leftRadius;
+            stitch.z = Math.sin(angle) * leftRadius;
+            stitch.y = y;
+        });
+
+        right.forEach((stitch, index) => {
+            const angle = Math.PI + Math.PI * 2 * index / right.length;
+            stitch.x = rightCenter + Math.cos(angle) * rightRadius;
+            stitch.z = Math.sin(angle) * rightRadius;
+            stitch.y = y;
+        });
+
+        const leftJoinX = leftCenter + leftRadius;
+        const rightJoinX = rightCenter - rightRadius;
+        const bridgeOffset = spacing * 0.6;
+
+        for (let index = 0; index < foundation.chainCount; index++) {
+            const ratio = (index + 1) / (foundation.chainCount + 1);
+            const x = leftJoinX + (rightJoinX - leftJoinX) * ratio;
+
+            frontBridge[index].x = x;
+            frontBridge[index].y = y;
+            frontBridge[index].z = -bridgeOffset;
+
+            const backIndex = foundation.chainCount - index - 1;
+            backBridge[index].x =
+                rightJoinX + (leftJoinX - rightJoinX) * ratio;
+            backBridge[index].y = y;
+            backBridge[index].z = bridgeOffset;
+
+            frontBridge[index].joinAnchorIndex = index + 1;
+            frontBridge[index].joinSide = "front";
+            backBridge[index].joinAnchorIndex = backIndex + 1;
+            backBridge[index].joinSide = "back";
+        }
+    }
+
+    layoutJoinedContinuationRound(
+        stitches,
+        layerIndex,
+        layerHeight,
+        graph
+    ) {
+        const stitchMap = new Map(
+            graph.stitches.map(stitch => [stitch.id, stitch])
+        );
+        const roundNumber = stitches[0].round;
+        const previousRound = graph.rounds
+            .filter(round => round.round < roundNumber)
+            .sort((a, b) => b.round - a.round)[0];
+        const contour = previousRound
+            ? previousRound.stitchIds.map(id => stitchMap.get(id))
+            : [
+                ...graph.joinFoundation.stitches.left,
+                ...graph.joinFoundation.stitches.bridgeFront,
+                ...graph.joinFoundation.stitches.right,
+                ...graph.joinFoundation.stitches.bridgeBack
+            ].map(id => stitchMap.get(id));
+
+        if (contour.length === stitches.length) {
+            stitches.forEach((stitch, index) => {
+                stitch.x = contour[index].x;
+                stitch.z = contour[index].z;
+                stitch.y = -(layerIndex * layerHeight);
+            });
+            return;
+        }
+
+        const perimeter = [];
+        let totalLength = 0;
+
+        contour.forEach((point, index) => {
+            const next = contour[(index + 1) % contour.length];
+            const dx = next.x - point.x;
+            const dz = next.z - point.z;
+            const length = Math.sqrt(dx * dx + dz * dz);
+
+            perimeter.push({
+                point,
+                startLength: totalLength,
+                endLength: totalLength + length
+            });
+            totalLength += length;
+        });
+
+        const count = stitches.length;
+        const circleRadius = count * 20 / (Math.PI * 2);
+        const center = contour.reduce(
+            (sum, point) => ({
+                x: sum.x + point.x / contour.length,
+                z: sum.z + point.z / contour.length
+            }),
+            { x: 0, z: 0 }
+        );
+        const circleStartAngle = Math.atan2(
+            contour[0].z - center.z,
+            contour[0].x - center.x
+        );
+        const circleBlend = 0.08;
+
+        stitches.forEach((stitch, index) => {
+            const targetLength = totalLength * index / count;
+            const segmentIndex = perimeter.findIndex(
+                item => targetLength <= item.endLength
+            );
+            const segment =
+                perimeter[segmentIndex === -1
+                    ? perimeter.length - 1
+                    : segmentIndex];
+            const next =
+                contour[(segmentIndex + 1) % contour.length];
+            const segmentLength = segment.endLength - segment.startLength;
+            const ratio = segmentLength === 0
+                ? 0
+                : (targetLength - segment.startLength) / segmentLength;
+            const contourX =
+                segment.point.x + (next.x - segment.point.x) * ratio;
+            const contourZ =
+                segment.point.z + (next.z - segment.point.z) * ratio;
+            const angle =
+                circleStartAngle + Math.PI * 2 * index / count;
+            const circleX = center.x + Math.cos(angle) * circleRadius;
+            const circleZ = center.z + Math.sin(angle) * circleRadius;
+
+            stitch.x =
+                contourX * (1 - circleBlend) + circleX * circleBlend;
+            stitch.z =
+                contourZ * (1 - circleBlend) + circleZ * circleBlend;
+            stitch.y = -(layerIndex * layerHeight);
+        });
     }
 
     layoutOvalRound( stitches, layerIndex, layerHeight, graph ) {

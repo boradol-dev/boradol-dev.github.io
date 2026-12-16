@@ -6,6 +6,7 @@ class AmiTokenizer {
         "MR",
         "SC",
         "SC3",
+        "JLEG",
         "HDC",
         "DC",
         "TR",
@@ -45,6 +46,30 @@ class AmiTokenizer {
                 tokens.push({
                     type: "MOUNT",
                     value: Number( match[1] )
+                });
+
+                i += match[0].length;
+                continue;
+            }
+
+            match = text.substring(i).match(
+                /^@join\s+([A-Za-z가-힣_][A-Za-z0-9가-힣_-]*:[A-Za-z가-힣_][A-Za-z0-9가-힣_-]*)\s*=\s*(\d+)\s+([A-Za-z가-힣_][A-Za-z0-9가-힣_-]*:[A-Za-z가-힣_][A-Za-z0-9가-힣_-]*)\s*=\s*(\d+)\s+ch\s*=\s*(\d+)/i
+            );
+
+            if (match) {
+                tokens.push({
+                    type: "JOIN_FOUNDATION",
+                    value: {
+                        left: {
+                            attachment: match[1],
+                            count: Number(match[2])
+                        },
+                        right: {
+                            attachment: match[3],
+                            count: Number(match[4])
+                        },
+                        chainCount: Number(match[5])
+                    }
                 });
 
                 i += match[0].length;

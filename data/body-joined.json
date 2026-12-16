@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-16T02:45:30.000Z",
+  "content": "body-joined\n@mount R9\n@join leg:a=12 leg:b=12 ch=3\nR1: JLEG = 30\nR2: sc 30 = 30\nR3: (sc 4, inc)*6 = 36\nR4: sc 9 +[arm:a], sc 18 +[arm:b], sc 9 = 36\nR5: sc 36 = 36\nR6: (sc 4, dec)*6 = 30\nR7: (sc 3, dec)*6 = 24\nR8: (sc 2, dec)*6 = 18\nR9: (sc, dec)*6 = 12"
+}
