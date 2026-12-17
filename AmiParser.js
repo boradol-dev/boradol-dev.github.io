@@ -67,9 +67,9 @@ class AmiParser {
             }
 
             if (token.type === "MOUNT") {
-                document.mount = {
-                    round: token.value
-                };
+                document.mount = typeof token.value === "number"
+                    ? { round: token.value }
+                    : { anchor: token.value };
 
                 this.advance();
 
@@ -175,9 +175,10 @@ class AmiParser {
                     throw new Error("Only one @mount is allowed per @part");
                 }
 
-                part.mount = {
-                    round: this.advance().value
-                };
+                const mountValue = this.advance().value;
+                part.mount = typeof mountValue === "number"
+                    ? { round: mountValue }
+                    : { anchor: mountValue };
                 continue;
             }
 

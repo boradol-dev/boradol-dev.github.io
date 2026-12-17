@@ -95,12 +95,16 @@ class AmiTokenizer {
             }
 
             // 붙임
-            match = text.substring(i).match( /^@mount\s+R(\d+)/i );
+            match = text.substring(i).match(
+                /^@mount\s+(?:R(\d+)|(start)\b)/i
+            );
 
             if (match) {
                 tokens.push({
                     type: "MOUNT",
-                    value: Number( match[1] )
+                    value: match[1]
+                        ? Number(match[1])
+                        : "start"
                 });
 
                 i += match[0].length;

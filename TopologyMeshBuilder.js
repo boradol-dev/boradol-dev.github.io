@@ -4,6 +4,11 @@ class TopologyMeshBuilder {
         graph.triangles = [];
         this.createVertices(graph);
 
+        if (graph.isChainPanel) {
+            this.createChainPanelFaces(graph);
+            return graph;
+        }
+
         const roundEdgeMap = this.buildRoundEdgeMap( graph );
         const childMap = this.buildChildMap( graph );
 
@@ -43,6 +48,121 @@ class TopologyMeshBuilder {
         this.createJoinedLegFoundationFaces(graph);
 
         return graph;
+    }
+    createChainPanelFaces(graph) {
+        const chainByIndex = new Map(
+            graph.chainNodes.map(node => [
+                node.index,
+                graph.stitches.find(
+                    stitch => stitch.id === node.stitchId
+                )
+            ])
+        );
+        const stitchesByAnchor = new Map();
+
+        graph.stitches.forEach(stitch => {
+            if (stitch.chainAnchorIndex === undefined) {
+                return;
+            }
+
+            if (!stitchesByAnchor.has(stitch.chainAnchorIndex)) {
+                stitchesByAnchor.set(stitch.chainAnchorIndex, {
+                    front: [],
+                    back: [],
+                    tip: []
+                });
+            }
+            stitchesByAnchor
+                .get(stitch.chainAnchorIndex)[stitch.chainSide]
+                .push(stitch);
+        });
+
+        const anchorIndices = [...stitchesByAnchor.keys()];
+        const startIndex = Math.min(...anchorIndices);
+        const tipIndex = Math.max(...anchorIndices);
+        const startAnchor = chainByIndex.get(startIndex);
+        const tipAnchor = chainByIndex.get(tipIndex);
+
+        if (!startAnchor || !tipAnchor || startIndex >= tipIndex) {
+            throw new Error("Chain panel requires distinct start and tip anchors");
+        }
+
+        const getSideStitch = (anchorIndex, side) => {
+            const stitches =
+                stitchesByAnchor.get(anchorIndex)?.[side] || [];
+            if (stitches.length !== 1) {
+                throw new Error(
+                    `Chain panel requires one ${side} stitch at anchor ${anchorIndex}`
+                );
+            }
+            return stitches[0];
+        };
+        const addQuad = (a, b, c, d) => {
+            graph.triangles.push([a.id, b.id, c.id]);
+            graph.triangles.push([a.id, c.id, d.id]);
+        };
+
+        for (let index = startIndex; index < tipIndex - 1; index++) {
+            const chainStart = chainByIndex.get(index);
+            const chainEnd = chainByIndex.get(index + 1);
+            if (!chainStart || !chainEnd) {
+                throw new Error(
+                    `Chain panel is missing anchor ${index} or ${index + 1}`
+                );
+            }
+
+            addQuad(
+                chainStart,
+                getSideStitch(index, "front"),
+                getSideStitch(index + 1, "front"),
+                chainEnd
+            );
+            addQuad(
+                chainStart,
+                chainEnd,
+                getSideStitch(index + 1, "back"),
+                getSideStitch(index, "back")
+            );
+        }
+
+        const previousIndex = tipIndex - 1;
+        const chainBeforeTip = chainByIndex.get(previousIndex);
+        const tipStitches =
+            stitchesByAnchor.get(tipIndex)?.tip || [];
+        if (
+            !chainBeforeTip ||
+            tipStitches.length < 2 ||
+            tipStitches.some(
+                stitch =>
+                    stitch.chainClusterCount !== tipStitches.length
+            )
+        ) {
+            throw new Error(
+                "Chain panel tip requires a multi-stitch DC turn cluster"
+            );
+        }
+
+        const frontBeforeTip =
+            getSideStitch(previousIndex, "front");
+        const backBeforeTip =
+            getSideStitch(previousIndex, "back");
+        const firstTipStitch = tipStitches[0];
+        const lastTipStitch = tipStitches[tipStitches.length - 1];
+
+        graph.triangles.push(
+            [chainBeforeTip.id, frontBeforeTip.id, firstTipStitch.id],
+            [chainBeforeTip.id, firstTipStitch.id, tipAnchor.id],
+            [tipAnchor.id, chainBeforeTip.id, backBeforeTip.id],
+            [tipAnchor.id, backBeforeTip.id, lastTipStitch.id]
+        );
+
+        for (let index = 0; index < tipStitches.length - 1; index++) {
+            graph.triangles.push([
+                tipAnchor.id,
+                tipStitches[index].id,
+                tipStitches[index + 1].id
+            ]);
+        }
     }
     createJoinedLegFoundationFaces(graph) {
         const foundation = graph.joinFoundation;

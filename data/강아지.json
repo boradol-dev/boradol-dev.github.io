@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-17T02:16:19.886Z",
+  "content": "강아지\n\n@part head\nR1: MR 6 = 6\nR2: inc 6 = 12\nR3: (sc, inc)*2 +[ear:a], (sc, inc)*3 +[ear:b], sc, inc = 18\nR4: (sc, inc, sc)*6 = 24\nR5-R6: sc 10 +[eye.png:a], sc 4 +[eye.png:b], sc 10 = 24\nR7: sc 6, inc 4, sc 4, inc 4, sc 6 = 32\nR8-R9: sc 32 = 32\nR10: sc 6, dec 4, sc 4, dec 4, sc 6 = 24\nR11: (sc, dec, sc)*6 = 18\nR12: dec 3 +[body] dec 3 +[body] dec 3 +[body] = 9\n@endpart\n\n@part ear\n@mount start\nR1: CH 8, SK 1, SC 2, HDC 2, DC 2, DC 3, DC 2, HDC 2, SC 2 = 15\n@endpart\n\n@part body\n@mount R6\nR1: MR 6 = 6\nR2: inc 6 = 12\nR3: sc 4 bob sc 4 bob sc 2 = 12\nR4: sc 12 = 12\nR5: sc 4 bob sc 4 bob sc 2 = 12\nR6: (sc 2, dec)*3 = 9\n@endpart"
+}

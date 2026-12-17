@@ -171,6 +171,11 @@ class StitchGeometryBuilder {
     }
 
     layoutRound( stitches, layerIndex, layerHeight, graph ) {
+        if (graph.isChainPanel) {
+            this.layoutChainPanel(stitches, layerIndex, layerHeight, graph);
+            return;
+        }
+
         if (
             graph.joinFoundation &&
             stitches.some(stitch => stitch.joinSegment !== undefined)
@@ -229,6 +234,71 @@ class StitchGeometryBuilder {
             stitch.z = Math.sin( angle ) * radius;
             stitch.y = -( layerIndex * layerHeight );
         }
+    }
+
+    layoutChainPanel(stitches, layerIndex, layerHeight, graph) {
+        const chainStartIndex = 2;
+        const spacing = 20;
+        const layerY = -(layerIndex * layerHeight);
+        const chainPositionByIndex = new Map();
+
+        graph.chainNodes.forEach(node => {
+            const stitch = graph.stitches.find(
+                item => item.id === node.stitchId
+            );
+            if (!stitch) {
+                throw new Error(
+                    `Missing chain stitch for anchor ${node.index}`
+                );
+            }
+
+            stitch.x = (node.index - chainStartIndex) * spacing;
+            stitch.y = layerY;
+            stitch.z = 0;
+            chainPositionByIndex.set(node.index, stitch);
+        });
+
+        stitches.forEach(stitch => {
+            if (
+                stitch.type === "CHAIN" ||
+                stitch.chainAnchorIndex === undefined
+            ) {
+                return;
+            }
+
+            const anchor =
+                chainPositionByIndex.get(stitch.chainAnchorIndex);
+            if (!anchor) {
+                throw new Error(
+                    `Missing chain anchor ${stitch.chainAnchorIndex}`
+                );
+            }
+
+            const stitchHeight = {
+                SC: layerHeight * 0.5,
+                HDC: layerHeight * 0.75,
+                DC: layerHeight
+            }[stitch.type];
+            if (stitchHeight === undefined) {
+                throw new Error(
+                    `Unsupported ${stitch.type} stitch in chain panel`
+                );
+            }
+
+            if (stitch.chainSide === "tip") {
+                const ratio =
+                    stitch.chainClusterIndex /
+                    (stitch.chainClusterCount - 1);
+                const angle = Math.PI * ratio;
+                stitch.x = anchor.x + Math.sin(angle) * stitchHeight;
+                stitch.z = Math.cos(angle) * stitchHeight;
+            } else {
+                const side = stitch.chainSide === "back" ? -1 : 1;
+                stitch.x = anchor.x;
+                stitch.z = side * stitchHeight;
+            }
+            stitch.y = layerY;
+        });
     }
 
     layoutJoinedLegRound(stitches, layerIndex, layerHeight, graph) {

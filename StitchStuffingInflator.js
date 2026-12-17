@@ -12,7 +12,7 @@ class StitchStuffingInflator {
         this.bendingStiffness = 0.015;
         this.poleBendingMultiplier = 3;
         this.minimumStitchDistance = 10;
-        this.maximumStitchDistance = 15;
+        this.maximumStitchDistance = 20;
         this.lastIterations = 0;
         this.lastMaxMovement = 0;
         this.converged = false;
@@ -68,6 +68,14 @@ class StitchStuffingInflator {
 
         const orientedTriangles =
             this.orientTriangles(mesh.vertices, triangles);
+        if (mesh.openSurface) {
+            mesh.triangles = orientedTriangles.map(
+                triangle =>
+                    triangle.map(index => mesh.vertices[index].id)
+            );
+            return mesh;
+        }
+
         const edges =
             this.createEdges(mesh.vertices, orientedTriangles);
         const stitchConnections =
@@ -87,6 +95,12 @@ class StitchStuffingInflator {
             this.createPoleVertexMap(mesh, vertexIndexById);
         const vertexScales =
             this.calculateVertexScales(mesh.vertices.length, edges);
+        const cheekPressureWeights =
+            this.createCheekPressureWeights(
+                mesh,
+                vertexIndexById,
+                vertexScales
+            );
         const vertexNeighbors =
             this.createVertexNeighbors(mesh.vertices.length, edges);
         let stableIterations = 0;
@@ -120,6 +134,7 @@ class StitchStuffingInflator {
                 vertexIndexById,
                 vertexScales,
                 vertexWeights,
+                cheekPressureWeights,
                 pressureLevel
             );
 
@@ -545,6 +560,121 @@ class StitchStuffingInflator {
         );
     }
 
+    createCheekPressureWeights(mesh, vertexIndexById, vertexScales) {
+        const weights = new Array(mesh.vertices.length).fill(0);
+        const eyes = (mesh.attachments || []).filter(
+            attachment =>
+                /^eye(?:\.[a-z0-9]+)?$/i.test(attachment.type || "") &&
+                (attachment.tag === "a" || attachment.tag === "b")
+        );
+        const eyeA = eyes.find(attachment => attachment.tag === "a");
+        const eyeB = eyes.find(attachment => attachment.tag === "b");
+
+        if (!eyeA || !eyeB) {
+            return weights;
+        }
+
+        const stitchById = new Map(
+            (mesh.stitches || []).map(stitch => [stitch.id, stitch])
+        );
+        const latestEyeRound = Math.max(
+            ...[...eyeA.stitchIds, ...eyeB.stitchIds]
+                .map(id => stitchById.get(id)?.round)
+                .filter(Number.isFinite)
+        );
+
+        if (!Number.isFinite(latestEyeRound)) {
+            return weights;
+        }
+
+        const targetRound = latestEyeRound + 2;
+        const childrenByParent = new Map();
+        (mesh.parentEdges || []).forEach(edge => {
+            if (!childrenByParent.has(edge.from)) {
+                childrenByParent.set(edge.from, []);
+            }
+            childrenByParent.get(edge.from).push(edge.to);
+        });
+
+        const findDescendantsAtTargetRound = startId => {
+            const descendants = new Set();
+            const visited = new Set([startId]);
+            const pending = [startId];
+
+            while (pending.length > 0) {
+                const id = pending.pop();
+                const stitch = stitchById.get(id);
+                if (!stitch || stitch.round >= targetRound) {
+                    if (stitch?.round === targetRound) {
+                        descendants.add(id);
+                    }
+                    continue;
+                }
+
+                for (const childId of childrenByParent.get(id) || []) {
+                    if (!visited.has(childId)) {
+                        visited.add(childId);
+                        pending.push(childId);
+                    }
+                }
+            }
+
+            return descendants;
+        };
+
+        const cheekCenters = [eyeA, eyeB].map(attachment => {
+            const descendantIds = new Set();
+            attachment.stitchIds.forEach(id => {
+                findDescendantsAtTargetRound(id).forEach(
+                    descendantId => descendantIds.add(descendantId)
+                );
+            });
+
+            const indices = [...descendantIds]
+                .map(id => vertexIndexById.get(id))
+                .filter(index => index !== undefined);
+            if (indices.length === 0) {
+                return null;
+            }
+
+            const center = indices.reduce(
+                (sum, index) => {
+                    const vertex = mesh.vertices[index];
+                    sum.x += vertex.x / indices.length;
+                    sum.y += vertex.y / indices.length;
+                    sum.z += vertex.z / indices.length;
+                    return sum;
+                },
+                { x: 0, y: 0, z: 0 }
+            );
+            const localScale = indices.reduce(
+                (sum, index) => sum + vertexScales[index] / indices.length,
+                0
+            );
+
+            return {
+                center,
+                radius: Math.max(localScale * 1.25, 1)
+            };
+        }).filter(Boolean);
+
+        cheekCenters.forEach(({ center, radius }) => {
+            const radiusSquared = radius * radius;
+            mesh.vertices.forEach((vertex, index) => {
+                const dx = vertex.x - center.x;
+                const dy = vertex.y - center.y;
+                const dz = vertex.z - center.z;
+                const influence = Math.exp(
+                    -0.5 * (dx * dx + dy * dy + dz * dz) /
+                        radiusSquared
+                );
+                weights[index] = Math.max(weights[index], influence);
+            });
+        });
+
+        return weights;
+    }
+
     calculateVertexNormals(vertices, triangles) {
         const normals = vertices.map(
             () => ({ x: 0, y: 0, z: 0 })
@@ -591,6 +721,7 @@ class StitchStuffingInflator {
         vertexIndexById,
         vertexScales,
         weights,
+        cheekPressureWeights,
         pressureLevel
     ) {
         const normals =
@@ -678,6 +809,16 @@ class StitchStuffingInflator {
             vertex.x += direction.x * step;
             vertex.y += direction.y * step;
             vertex.z += direction.z * step;
+
+            const cheekStep =
+                vertexScales[index] *
+                this.pressureRate *
+                pressureLevel *
+                weights[index] *
+                cheekPressureWeights[index];
+            vertex.x += normals[index].x * cheekStep;
+            vertex.y += normals[index].y * cheekStep;
+            vertex.z += normals[index].z * cheekStep;
         });
     }
 

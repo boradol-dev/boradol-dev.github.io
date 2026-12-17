@@ -4,6 +4,10 @@ class PartMountInfoBuilder {
             return null;
         }
 
+        if (graph.mount.anchor === "start") {
+            return this.buildStartMountInfo(graph);
+        }
+
         const mountRound = this.findMountRound( graph );
         const mountCenter = this.getRoundCenter( graph, mountRound );
 
@@ -18,6 +22,81 @@ class PartMountInfoBuilder {
             oppositeRound: oppositeRound.round,
             oppositeCenter,
             axis
+        };
+    }
+
+    buildStartMountInfo(graph) {
+        const firstRound = graph.rounds.find(round => round.round > 0);
+        const stitch = firstRound &&
+            graph.stitches.find(
+                item => item.id === firstRound.stitchIds[0]
+            );
+        if (!stitch) {
+            throw new Error(
+                "@mount start requires a first crochet stitch"
+            );
+        }
+
+        const stitchById = new Map(
+            graph.stitches.map(item => [item.id, item])
+        );
+        const normal = { x: 0, y: 0, z: 0 };
+        (graph.triangles || []).forEach(triangle => {
+            if (!triangle.includes(stitch.id)) {
+                return;
+            }
+
+            const [a, b, c] = triangle.map(id => stitchById.get(id));
+            if (!a || !b || !c) {
+                throw new Error(
+                    "Start-stitch mount references a missing triangle vertex"
+                );
+            }
+
+            const ab = {
+                x: b.x - a.x,
+                y: b.y - a.y,
+                z: b.z - a.z
+            };
+            const ac = {
+                x: c.x - a.x,
+                y: c.y - a.y,
+                z: c.z - a.z
+            };
+            normal.x += ab.y * ac.z - ab.z * ac.y;
+            normal.y += ab.z * ac.x - ab.x * ac.z;
+            normal.z += ab.x * ac.y - ab.y * ac.x;
+        });
+
+        const length = Math.sqrt(
+            normal.x * normal.x +
+            normal.y * normal.y +
+            normal.z * normal.z
+        );
+        if (length < 0.000001) {
+            throw new Error(
+                "Cannot determine a surface normal at the start stitch"
+            );
+        }
+
+        return {
+            mountRound: stitch.round,
+            mountCenter: {
+                x: stitch.x,
+                y: stitch.y,
+                z: stitch.z
+            },
+            oppositeRound: stitch.round,
+            oppositeCenter: {
+                x: stitch.x,
+                y: stitch.y,
+                z: stitch.z
+            },
+            axis: {
+                x: normal.x / length,
+                y: normal.y / length,
+                z: normal.z / length
+            }
         };
     }
 

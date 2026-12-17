@@ -15,6 +15,8 @@ class StitchGraphBuilder {
 
             stitches: [],
             rounds: [],
+            isChainPanel: false,
+            openSurface: false,
 
             roundEdges: [],
             parentEdges: [],
@@ -54,7 +56,7 @@ class StitchGraphBuilder {
             attachments: []
         };
 
-        if ( graph.mount ) {
+        if ( graph.mount?.round !== undefined ) {
             const mountId = `MOUNT_${graph.mount.round}`;
             graph.constraintNodes.push({
                 id: mountId,
@@ -95,6 +97,10 @@ class StitchGraphBuilder {
                         roundNode.expectedCount
                     );
             }
+        }
+
+        if (graph.mount?.anchor === "start" && !graph.isChainPanel) {
+            throw new Error("@mount start requires a CH chain foundation");
         }
 
         return graph;
@@ -429,9 +435,91 @@ class StitchGraphBuilder {
                 }
                 break;
 
+            case "HDC":
+            case "DC":
+                for (let i = 0; i < op.count; i++) {
+                    if (graph.chainCursor !== null) {
+                        const isTurnCluster =
+                            graph.isChainPanel &&
+                            graph.chainDirection === "forward" &&
+                            graph.chainCursor === graph.chainNodes.length &&
+                            op.count > 1;
+                        const anchor = graph.chainCursor;
+                        const chainNode = graph.chainNodes.find(
+                            node => node.index === anchor
+                        );
+
+                        if (!chainNode) {
+                            throw new Error(
+                                `Missing chain anchor ${anchor} for ${op.type}`
+                            );
+                        }
+
+                        const stitch = this.createStitch(
+                            roundNumber,
+                            op.type,
+                            [chainNode.stitchId],
+                            isTurnCluster ? i : 0
+                        );
+                        stitch.chainAnchorIndex = anchor;
+                        stitch.chainSide = isTurnCluster
+                            ? "tip"
+                            : graph.chainDirection === "reverse"
+                                ? "back"
+                                : "front";
+                        if (isTurnCluster) {
+                            stitch.chainClusterIndex = i;
+                            stitch.chainClusterCount = op.count;
+                        }
+
+                        graph.stitches.push(stitch);
+                        currentRound.push(stitch);
+                        graph.parentEdges.push({
+                            from: chainNode.stitchId,
+                            to: stitch.id,
+                            type: op.type
+                        });
+
+                        if (isTurnCluster) {
+                            if (i === op.count - 1) {
+                                graph.chainCursor--;
+                                graph.chainDirection = "reverse";
+                            }
+                        } else if (graph.chainDirection === "reverse") {
+                            graph.chainCursor--;
+                        } else {
+                            graph.chainCursor++;
+                        }
+                        continue;
+                    }
+
+                    const parent = previousRound[parentIndex++];
+                    if (!parent) {
+                        throw new Error(
+                            `${op.type} has no parent stitch in round ${roundNumber}`
+                        );
+                    }
+
+                    const stitch = this.createStitch(
+                        roundNumber,
+                        op.type,
+                        [parent.id]
+                    );
+                    graph.stitches.push(stitch);
+                    currentRound.push(stitch);
+                    graph.parentEdges.push({
+                        from: parent.id,
+                        to: stitch.id,
+                        type: op.type
+                    });
+                }
+                break;
+
             case "CH":
                 graph.chainNodes = [];
                 graph.isOvalFoundation = true;
+                graph.isChainPanel = graph.mount?.anchor === "start";
+                graph.openSurface = graph.isChainPanel;
                 graph.chainStitchIds = [];
 
                 for ( let i = 1; i <= op.count; i++ ) {

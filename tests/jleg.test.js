@@ -264,7 +264,7 @@ const connectionLengths = boundedStitchConnections.map(
     }
 );
 assert.ok(connectionLengths.every(
-    length => length >= 9.99 && length <= 15.01
+    length => length >= 9.99 && length <= 20.02
 ));
 const stitchConnectionKeys = new Set(stitchConnectionEdges.keys());
 const unconstrainedDiagonalLengths = [];
