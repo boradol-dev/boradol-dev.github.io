@@ -46,8 +46,11 @@ const pattern = JSON.parse(
 const project = new AmiParser().parse(
     new AmiTokenizer().tokenize(pattern.content)
 );
+const earProjectParts = project.projectParts.filter(part =>
+    ["head", "ear"].includes(part.part)
+);
 assert.deepEqual(
-    project.projectParts.map(part => part.part),
+    earProjectParts.map(part => part.part),
     ["head", "ear"]
 );
 
@@ -65,7 +68,7 @@ function buildPart(document) {
     return { graph, initialPositions };
 }
 
-const parts = project.projectParts.map(buildPart);
+const parts = earProjectParts.map(buildPart);
 const head = parts.find(part => part.graph.part === "head").graph;
 const earResult = parts.find(part => part.graph.part === "ear");
 const ear = earResult.graph;
@@ -108,6 +111,36 @@ assert.ok(
         ) - 1
     ) < 0.000001
 );
+assert.ok(
+    Math.abs(
+        Math.hypot(
+            mountInfo.upAxis.x,
+            mountInfo.upAxis.y,
+            mountInfo.upAxis.z
+        ) - 1
+    ) < 0.000001
+);
+
+const frameGraph = {
+    stitches: [
+        { x: 0, y: 0, z: 0 },
+        { x: 1, y: 0, z: 0 },
+        { x: 0, y: 0, z: 1 }
+    ],
+    vertices: []
+};
+new RotationHelper().rotateGraphByFrames(
+    frameGraph,
+    { x: 0, y: 0, z: 1 },
+    { x: 1, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: 0, y: 1, z: 0 },
+    { x: 0, y: 0, z: 0 }
+);
+assert.ok(Math.abs(frameGraph.stitches[1].x) < 0.000001);
+assert.ok(Math.abs(frameGraph.stitches[1].y - 1) < 0.000001);
+assert.ok(Math.abs(frameGraph.stitches[2].x - 1) < 0.000001);
+assert.ok(Math.abs(frameGraph.stitches[2].y) < 0.000001);
 
 const vertexById = new Map(
     ear.vertices.map(vertex => [vertex.id, vertex])

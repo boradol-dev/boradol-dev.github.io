@@ -79,6 +79,53 @@ class PartMountInfoBuilder {
             );
         }
 
+        const axis = {
+            x: normal.x / length,
+            y: normal.y / length,
+            z: normal.z / length
+        };
+        const tipStitches = graph.stitches.filter(
+            item => item.chainSide === "tip"
+        );
+        if (tipStitches.length === 0) {
+            throw new Error(
+                "@mount start requires a multi-stitch chain tip"
+            );
+        }
+
+        const tipCenter = tipStitches.reduce(
+            (center, item) => ({
+                x: center.x + item.x / tipStitches.length,
+                y: center.y + item.y / tipStitches.length,
+                z: center.z + item.z / tipStitches.length
+            }),
+            { x: 0, y: 0, z: 0 }
+        );
+        const tipDirection = {
+            x: tipCenter.x - stitch.x,
+            y: tipCenter.y - stitch.y,
+            z: tipCenter.z - stitch.z
+        };
+        const projection =
+            tipDirection.x * axis.x +
+            tipDirection.y * axis.y +
+            tipDirection.z * axis.z;
+        const upAxis = {
+            x: tipDirection.x - axis.x * projection,
+            y: tipDirection.y - axis.y * projection,
+            z: tipDirection.z - axis.z * projection
+        };
+        const upLength = Math.sqrt(
+            upAxis.x * upAxis.x +
+            upAxis.y * upAxis.y +
+            upAxis.z * upAxis.z
+        );
+        if (upLength < 0.000001) {
+            throw new Error(
+                "Cannot determine the chain panel direction from its start stitch"
+            );
+        }
+
         return {
             mountRound: stitch.round,
             mountCenter: {
@@ -92,10 +139,11 @@ class PartMountInfoBuilder {
                 y: stitch.y,
                 z: stitch.z
             },
-            axis: {
-                x: normal.x / length,
-                y: normal.y / length,
-                z: normal.z / length
+            axis,
+            upAxis: {
+                x: upAxis.x / upLength,
+                y: upAxis.y / upLength,
+                z: upAxis.z / upLength
             }
         };
     }

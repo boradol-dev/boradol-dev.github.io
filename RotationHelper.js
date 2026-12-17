@@ -56,6 +56,78 @@ class RotationHelper {
         }
     }
 
+    rotateGraphByFrames(
+        graph,
+        sourceNormal,
+        sourceDirection,
+        targetNormal,
+        targetDirection,
+        pivot
+    ) {
+        const sourceZ = new THREE.Vector3(
+            sourceNormal.x,
+            sourceNormal.y,
+            sourceNormal.z
+        ).normalize();
+        const sourceX = new THREE.Vector3(
+            sourceDirection.x,
+            sourceDirection.y,
+            sourceDirection.z
+        );
+        sourceX.addScaledVector(sourceZ, -sourceX.dot(sourceZ)).normalize();
+
+        const targetZ = new THREE.Vector3(
+            targetNormal.x,
+            targetNormal.y,
+            targetNormal.z
+        ).normalize();
+        const targetX = new THREE.Vector3(
+            targetDirection.x,
+            targetDirection.y,
+            targetDirection.z
+        );
+        targetX.addScaledVector(targetZ, -targetX.dot(targetZ)).normalize();
+
+        if (
+            sourceX.lengthSq() < 0.000001 ||
+            targetX.lengthSq() < 0.000001
+        ) {
+            throw new Error(
+                "Cannot orient a mounted open surface from the supplied frame"
+            );
+        }
+
+        const sourceY = sourceZ.clone().cross(sourceX).normalize();
+        const targetY = targetZ.clone().cross(targetX).normalize();
+        const sourceFrame = new THREE.Matrix4().makeBasis(
+            sourceX,
+            sourceY,
+            sourceZ
+        );
+        const targetFrame = new THREE.Matrix4().makeBasis(
+            targetX,
+            targetY,
+            targetZ
+        );
+        const rotation = new THREE.Quaternion().setFromRotationMatrix(
+            targetFrame.multiply(sourceFrame.transpose())
+        );
+
+        const rotatePoint = point => {
+            const position = new THREE.Vector3(
+                point.x - pivot.x,
+                point.y - pivot.y,
+                point.z - pivot.z
+            ).applyQuaternion(rotation);
+            point.x = position.x + pivot.x;
+            point.y = position.y + pivot.y;
+            point.z = position.z + pivot.z;
+        };
+
+        graph.stitches.forEach(rotatePoint);
+        graph.vertices?.forEach(rotatePoint);
+    }
+
     // RotationHelper 클래스 내부에 추가
     rotateGraphAroundAxis(graph, axis, angleRad, pivot) {
         // 축 벡터 정규화
