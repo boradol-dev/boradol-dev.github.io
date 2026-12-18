@@ -19,6 +19,7 @@
   <script src="StitchStuffingInflator.js?v=stuffing5"></script>
   <script src="ThreeJsRenderer.js"></script>
   <script src="ThreeJsMeshRenderer.js?v=bob1"></script>
+  <script src="ThreeJsYarnRenderer.js?v=yarn1"></script>
   <script src="AssemblyTreeBuilder.js"></script>
   <script src="AssemblyBuilder.js"></script>
   <script src="RotationHelper.js"></script>
@@ -75,8 +76,10 @@
       <div class="view-content" id="viewContent"></div>
       <p>예상도</p>
       <div id="viewer" style="flex: 1;"></div>
-      <p>연결도</p>
+      <p>인형도</p>
       <div id="viewer2" style="flex: 1;"></div>
+      <p>연결도</p>
+      <div id="viewer3" style="flex: 1;"></div>
     </div>
   </div>
 
@@ -111,7 +114,9 @@
     const assembler = new Assembler();
 
     const renderer = new ThreeJsMeshRenderer( document.getElementById( "viewer" ) );
-    const renderer2 = new ThreeJsRenderer( document.getElementById( "viewer2" ) );
+    const renderer2 = new ThreeJsYarnRenderer( document.getElementById( "viewer2" ) );
+    const renderer3 = new ThreeJsRenderer( document.getElementById( "viewer3" ) );
+    
 
     let currentViewData = {
       fileName: '',
@@ -217,6 +222,7 @@
           const tree = assemblyTreeBuilder.build(parts);
           const assembled = assembler.assemble(tree, parts);
           renderer2.render(assembled);
+          renderer3.render(assembled);
           renderer.render(assembled);
         } else if(ast.rounds.length==0) {
         //   // 도형인 경우
@@ -234,6 +240,7 @@
           const dat = assembler.assemble(mst, parts);
           // console.log(JSON.stringify(dat, null, 2));
           renderer2.render( dat );
+          renderer3.render( dat );
           renderer.render( dat );          
         } else {
           // 파치인 경우
@@ -246,6 +253,7 @@
           // console.log(JSON.stringify(stuffedMesh, null, 2));
 
           renderer2.render( stuffedMesh );
+          renderer3.render( stuffedMesh );
           renderer.render( stuffedMesh );
           
         }

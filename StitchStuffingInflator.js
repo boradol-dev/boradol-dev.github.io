@@ -11,7 +11,7 @@ class StitchStuffingInflator {
         this.constraintIterations = 8;
         this.bendingStiffness = 0.015;
         this.poleBendingMultiplier = 3;
-        this.minimumStitchDistance = 10;
+        this.minimumStitchDistance = 15;
         this.maximumStitchDistance = 20;
         this.lastIterations = 0;
         this.lastMaxMovement = 0;

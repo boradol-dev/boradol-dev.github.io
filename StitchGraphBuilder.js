@@ -423,7 +423,7 @@ class StitchGraphBuilder {
                         [ parent.id ]
                     );
 
-                    stitch.bubbleRadius = 8;
+                    stitch.bubbleRadius = 20;
 
                     graph.stitches.push( stitch );
                     currentRound.push( stitch );

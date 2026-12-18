@@ -206,13 +206,13 @@ class ThreeJsMeshRenderer {
             }
 
             const hemisphere = new THREE.SphereGeometry(
-                stitch.bubbleRadius || 8,
+                stitch.bubbleRadius || 20,
                 24,
                 12,
                 0,
                 Math.PI * 2,
                 0,
-                Math.PI / 2
+                Math.PI
             );
 
             const orientation = new THREE.Quaternion()
