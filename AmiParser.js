@@ -519,13 +519,6 @@ class AmiParser {
             case "POP":
                 return this.parseCommand();
 
-            case "SC3":
-                this.advance();
-                return {
-                    type: "SC3",
-                    count: 3
-                };
-
             case "JLEG":
                 this.advance();
                 return {
@@ -546,6 +539,29 @@ class AmiParser {
     // =======
     parseCommand() {
         const token = this.advance();
+
+        // SC(3), DC(4)만 CLUSTER로 처리
+        if (
+            this.current()?.type === "LPAREN" &&
+            this.tokens[this.pos + 1]?.type === "NUMBER"
+        ) {
+            this.expect("LPAREN");
+
+            const count = this.expect("NUMBER").value;
+
+            this.expect("RPAREN");
+
+            if (count < 2) {
+                throw new Error( `${token.type}(n) requires n >= 2` );
+            }
+
+            return {
+                type: "CLUSTER",
+                stitchType: token.type,
+                count
+            };
+        }
+
         let count = 1;
 
         if ( this.current()?.type === "NUMBER" ) {

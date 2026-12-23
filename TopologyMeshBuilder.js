@@ -2,186 +2,450 @@ class TopologyMeshBuilder {
     build(graph) {
         graph.vertices = [];
         graph.triangles = [];
-        this.createVertices(graph);
-
-        if (graph.isChainPanel) {
-            this.createChainPanelFaces(graph);
-            return graph;
+        this.graph = graph;
+        
+        this.byId = new Map((graph.stitches || []).map(s => [s.id, s]));
+        this.faces = new Set();
+        
+        for (const s of graph.stitches || []) {
+            this.vertex(s);
         }
 
-        const roundEdgeMap = this.buildRoundEdgeMap( graph );
-        const childMap = this.buildChildMap( graph );
-
-        graph.stitches.forEach(
-            parentA => {
-                if (
-                    parentA.type === "CHAIN" ||
-                    parentA.type === "JOIN_LOOP" ||
-                    parentA.type === "JOIN_CHAIN" ||
-                    parentA.joinFoundationBase
-                ) {
-                    return;
-                }
-
-                const parentBId = roundEdgeMap.get( parentA.id );
-
-                if ( !parentBId ) {
-                    return;
-                }
-
-                const parentB = this.findStitch( graph, parentBId );
-                const childrenA = childMap.get( parentA.id ) || [];
-                const childrenB = childMap.get( parentB.id ) || [];
-
-                this.generateFaces(
-                    parentA,
-                    parentB,
-                    childrenA,
-                    childrenB,
-                    graph
-                );
+        for (const n of graph.constraintNodes || []) {
+            if (Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.z)) {
+                this.vertex(n);
             }
-        );
+        }
 
+        const foundationIds = new Set((graph.chainNodes || []).map(n => n.stitchId));
+
+        const isChain = (graph.chainNodes || []).length > 0 && (graph.stitches || []).some(s => s.chainAnchorIndex !== undefined);
+
+        if (isChain) {
+            this.createChainFoundationFaces(graph, foundationIds);
+        }
+
+        // Subsequent rounds and normal circular work: join adjacent parents
+        // to their ordered children, supporting 1:N and N:1 changes.
+        this.createRoundFaces(graph, foundationIds);
         this.createConstraintFaces(graph);
-        this.createOvalFoundationFaces(graph);
-        this.createJoinedLegFoundationFaces(graph);
-
+        this.createJoinedFoundationFaces(graph);
+        this.orientFaces(graph);
         return graph;
     }
-    createChainPanelFaces(graph) {
-        const chainByIndex = new Map(
-            graph.chainNodes.map(node => [
+
+    vertex(s) {
+        if (![s.x, s.y, s.z].every(Number.isFinite)) {
+            return;
+        }
+
+        if (this.graph.vertices.some(v => v.id === s.id)) {
+            return;
+        }
+        
+        this.graph.vertices.push({ id: s.id, x: s.x, y: s.y, z: s.z, color: s.color || 'white' });
+    }
+
+    triangle(a, b, c) {
+        const ids = [a?.id ?? a, b?.id ?? b, c?.id ?? c];
+        if (ids.some(id => id === undefined || id === null) || new Set(ids).size !== 3) return;
+        const vertices = ids.map(id => this.byId.get(id) || (this.graph.constraintNodes || []).find(n => n.id === id));
+        if (vertices.some(v => !v || ![v.x, v.y, v.z].every(Number.isFinite))) return;
+        const [p, q, r] = vertices;
+        const ux = q.x-p.x, uy = q.y-p.y, uz = q.z-p.z;
+        const vx = r.x-p.x, vy = r.y-p.y, vz = r.z-p.z;
+        const area2 = Math.hypot(uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx);
+        if (area2 < 1e-7) return;
+        const key = [...ids].map(String).sort().join('|');
+        if (this.faces.has(key)) return;
+        this.faces.add(key);
+        this.graph.triangles.push(ids);
+    }
+
+    createChainFoundationFaces(graph, foundationIds) {
+
+        const anchors = new Map(
+            (graph.chainNodes || []).map(node => [
                 node.index,
-                graph.stitches.find(
-                    stitch => stitch.id === node.stitchId
-                )
+                this.byId.get(node.stitchId)
             ])
         );
-        const stitchesByAnchor = new Map();
 
-        graph.stitches.forEach(stitch => {
+        const groups = new Map();
+
+        // 1. 사슬 위치별 코 분류
+        for (const stitch of graph.stitches) {
+
             if (stitch.chainAnchorIndex === undefined) {
-                return;
+                continue;
             }
 
-            if (!stitchesByAnchor.has(stitch.chainAnchorIndex)) {
-                stitchesByAnchor.set(stitch.chainAnchorIndex, {
+            const index = stitch.chainAnchorIndex;
+
+            if (!groups.has(index)) {
+                groups.set(index, {
                     front: [],
                     back: [],
                     tip: []
                 });
             }
-            stitchesByAnchor
-                .get(stitch.chainAnchorIndex)[stitch.chainSide]
-                .push(stitch);
-        });
 
-        const anchorIndices = [...stitchesByAnchor.keys()];
-        const startIndex = Math.min(...anchorIndices);
-        const tipIndex = Math.max(...anchorIndices);
-        const startAnchor = chainByIndex.get(startIndex);
-        const tipAnchor = chainByIndex.get(tipIndex);
+            let side = stitch.chainSide;
 
-        if (!startAnchor || !tipAnchor || startIndex >= tipIndex) {
-            throw new Error("Chain panel requires distinct start and tip anchors");
-        }
-
-        const getSideStitch = (anchorIndex, side) => {
-            const stitches =
-                stitchesByAnchor.get(anchorIndex)?.[side] || [];
-            if (stitches.length !== 1) {
-                throw new Error(
-                    `Chain panel requires one ${side} stitch at anchor ${anchorIndex}`
-                );
+            if (side === "forward") {
+                side = "front";
             }
-            return stitches[0];
-        };
-        const addQuad = (a, b, c, d) => {
-            graph.triangles.push([a.id, b.id, c.id]);
-            graph.triangles.push([a.id, c.id, d.id]);
-        };
 
-        for (let index = startIndex; index < tipIndex - 1; index++) {
-            const chainStart = chainByIndex.get(index);
-            const chainEnd = chainByIndex.get(index + 1);
-            if (!chainStart || !chainEnd) {
+            if (side === "reverse") {
+                side = "back";
+            }
+
+            if (!groups.get(index)[side]) {
                 throw new Error(
-                    `Chain panel is missing anchor ${index} or ${index + 1}`
+                    `Unknown chain side: ${side}`
                 );
             }
 
-            addQuad(
-                chainStart,
-                getSideStitch(index, "front"),
-                getSideStitch(index + 1, "front"),
-                chainEnd
-            );
-            addQuad(
-                chainStart,
-                chainEnd,
-                getSideStitch(index + 1, "back"),
-                getSideStitch(index, "back")
-            );
+            groups.get(index)[side].push(stitch);
         }
 
-        const previousIndex = tipIndex - 1;
-        const chainBeforeTip = chainByIndex.get(previousIndex);
-        const tipStitches =
-            stitchesByAnchor.get(tipIndex)?.tip || [];
-        if (
-            !chainBeforeTip ||
-            tipStitches.length < 2 ||
-            tipStitches.some(
-                stitch =>
-                    stitch.chainClusterCount !== tipStitches.length
-            )
-        ) {
-            throw new Error(
-                "Chain panel tip requires a multi-stitch DC turn cluster"
-            );
-        }
+        const indices = [...groups.keys()]
+            .sort((a, b) => a - b);
 
-        const frontBeforeTip =
-            getSideStitch(previousIndex, "front");
-        const backBeforeTip =
-            getSideStitch(previousIndex, "back");
-        const firstTipStitch = tipStitches[0];
-        const lastTipStitch = tipStitches[tipStitches.length - 1];
-
-        graph.triangles.push(
-            [chainBeforeTip.id, frontBeforeTip.id, firstTipStitch.id],
-            [chainBeforeTip.id, firstTipStitch.id, tipAnchor.id],
-            [tipAnchor.id, chainBeforeTip.id, backBeforeTip.id],
-            [tipAnchor.id, backBeforeTip.id, lastTipStitch.id]
-        );
-
-        for (let index = 0; index < tipStitches.length - 1; index++) {
-            graph.triangles.push([
-                tipAnchor.id,
-                tipStitches[index].id,
-                tipStitches[index + 1].id
-            ]);
-        }
-    }
-    createJoinedLegFoundationFaces(graph) {
-        const foundation = graph.joinFoundation;
-        if (!foundation || !foundation.anchors || !foundation.stitches) {
+        if (indices.length === 0) {
             return;
         }
 
-        const stitchMap = new Map(
-            graph.stitches.map(stitch => [stitch.id, stitch])
+        // 2. 끝부분 찾기
+        const tipIndices = indices.filter(
+            index => groups.get(index).tip.length > 0
         );
-        const getStitches = ids =>
-            ids.map(id => stitchMap.get(id));
-        const leftAnchors = getStitches(foundation.anchors.left);
-        const chainAnchors = getStitches(foundation.anchors.chain);
-        const rightAnchors = getStitches(foundation.anchors.right);
-        const leftRound = getStitches(foundation.stitches.left);
-        const frontBridge = getStitches(foundation.stitches.bridgeFront);
-        const rightRound = getStitches(foundation.stitches.right);
-        const backBridge = getStitches(foundation.stitches.bridgeBack);
+
+        const end = tipIndices.length > 0
+            ? tipIndices[tipIndices.length - 1]
+            : indices[indices.length - 1];
+
+        const first = indices[0];
+
+        // 3. 클러스터 내부 삼각형
+        const createClusterFaces = (
+            anchor,
+            children,
+            side
+        ) => {
+
+            if (!anchor || children.length < 2) {
+                return;
+            }
+
+            for (let i = 0; i < children.length - 1; i++) {
+
+                if (side === "back") {
+
+                    this.triangle(
+                        anchor,
+                        children[i + 1],
+                        children[i]
+                    );
+
+                } else {
+
+                    this.triangle(
+                        anchor,
+                        children[i],
+                        children[i + 1]
+                    );
+                }
+            }
+        };
+
+        // 4. 사슬 사이의 면 생성
+        const createBridgeFaces = (
+            anchorA,
+            anchorB,
+            childrenA,
+            childrenB,
+            side
+        ) => {
+
+            if (
+                !anchorA ||
+                !anchorB ||
+                childrenA.length === 0 ||
+                childrenB.length === 0
+            ) {
+                return;
+            }
+
+            const childA = side === "back"
+                ? childrenA[0]
+                : childrenA[childrenA.length - 1];
+
+            const childB = side === "back"
+                ? childrenB[childrenB.length - 1]
+                : childrenB[0];
+
+            if (side === "front") {
+
+                this.triangle(
+                    anchorA,
+                    anchorB,
+                    childB
+                );
+
+                this.triangle(
+                    anchorA,
+                    childB,
+                    childA
+                );
+
+            } else {
+
+                this.triangle(
+                    anchorA,
+                    childB,
+                    anchorB
+                );
+
+                this.triangle(
+                    anchorA,
+                    childA,
+                    childB
+                );
+            }
+        };
+
+        // 5. 앞면과 뒷면 처리
+        for (const side of ["front", "back"]) {
+
+            const ordered = indices.filter(
+                index =>
+                    index < end &&
+                    groups.get(index)[side].length > 0
+            );
+
+            // 각 사슬에 연결된 CLUSTER 내부 면
+            for (const index of ordered) {
+
+                const anchor = anchors.get(index);
+                const children = groups.get(index)[side];
+
+                createClusterFaces(
+                    anchor,
+                    children,
+                    side
+                );
+            }
+
+            // 인접 사슬 사이의 사각형 면
+            for (let i = 0; i < ordered.length - 1; i++) {
+
+                const indexA = ordered[i];
+                const indexB = ordered[i + 1];
+
+                createBridgeFaces(
+                    anchors.get(indexA),
+                    anchors.get(indexB),
+                    groups.get(indexA)[side],
+                    groups.get(indexB)[side],
+                    side
+                );
+            }
+        }
+
+        // 6. 끝부분 CLUSTER 처리
+        const tipStitches =
+            groups.get(end)?.tip || [];
+
+        const tipAnchor = anchors.get(end);
+
+        if (tipStitches.length > 0 && tipAnchor) {
+
+            // 클러스터 순서 보장
+            tipStitches.sort(
+                (a, b) =>
+                    (a.chainClusterIndex ?? a.clusterIndex ?? 0) -
+                    (b.chainClusterIndex ?? b.clusterIndex ?? 0)
+            );
+
+            const frontIndex = [...indices]
+                .reverse()
+                .find(
+                    index =>
+                        index < end &&
+                        groups.get(index).front.length > 0
+                );
+
+            const backIndex = [...indices]
+                .reverse()
+                .find(
+                    index =>
+                        index < end &&
+                        groups.get(index).back.length > 0
+                );
+
+            const frontLast = frontIndex !== undefined
+                ? groups.get(frontIndex).front.at(-1)
+                : null;
+
+            const backFirst = backIndex !== undefined
+                ? groups.get(backIndex).back[0]
+                : null;
+
+            // 끝부분 경계 순서
+            const boundary = [
+                frontLast,
+                ...tipStitches,
+                backFirst
+            ].filter(Boolean);
+
+            // 끝부분 CLUSTER 내부 면만 생성
+            for (let i = 0; i < tipStitches.length - 1; i++) {
+
+                this.triangle(
+                    tipAnchor,
+                    tipStitches[i],
+                    tipStitches[i + 1]
+                );
+            }
+
+
+            const previousAnchor = anchors.get(end - 1);
+            if (previousAnchor && tipAnchor && tipStitches.length) {
+
+                const firstTip = tipStitches[0];
+                const lastTip = tipStitches[tipStitches.length - 1];
+
+                // 앞면 사각형
+                if (frontLast) {
+
+                    this.triangle(
+                        previousAnchor,
+                        tipAnchor,
+                        firstTip
+                    );
+
+                    this.triangle(
+                        previousAnchor,
+                        firstTip,
+                        frontLast
+                    );
+                }
+
+                // 뒷면 사각형
+                if (backFirst) {
+
+                    this.triangle(
+                        previousAnchor,
+                        lastTip,
+                        tipAnchor
+                    );
+
+                    this.triangle(
+                        previousAnchor,
+                        backFirst,
+                        lastTip
+                    );
+                }
+            }
+        }
+
+        // 7. 시작 부분 닫기
+        if (!graph.openSurface && first !== undefined) {
+
+            const anchor = anchors.get(first);
+            const group = groups.get(first);
+
+            if (
+                anchor &&
+                group.front.length > 0 &&
+                group.back.length > 0
+            ) {
+
+                const frontFirst = group.front[0];
+
+                const backStitches = group.back;
+
+                // INC 내부 면
+                for (let i = 0; i < backStitches.length - 1; i++) {
+
+                    this.triangle(
+                        anchor,
+                        backStitches[i],
+                        backStitches[i + 1]
+                    );
+                }
+
+                // 마지막 증가코와 앞면 시작코 연결
+                this.triangle(
+                    anchor,
+                    backStitches[backStitches.length - 1],
+                    frontFirst
+                );
+            }
+        }
+
+    }
+
+    createRoundFaces(graph, foundationIds) {
+        const rounds = graph.rounds || [];
+        const stitchMap = this.byId;
+        for (let ri=0; ri<rounds.length-1; ri++) {
+            const parents = rounds[ri].stitchIds.map(id=>stitchMap.get(id)).filter(Boolean);
+            const children = rounds[ri+1].stitchIds.map(id=>stitchMap.get(id)).filter(Boolean);
+            if (!parents.length || !children.length) continue;
+            // Foundation CH is not a normal closed ring.
+            if (parents.some(p=>foundationIds.has(p.id))) continue;
+            const parentIndex = new Map(parents.map((p,i)=>[p.id,i]));
+            const childGroups = parents.map(()=>[]);
+            for (const child of children) {
+                const indexes = (child.parentIds || []).map(id=>parentIndex.get(id)).filter(i=>i!==undefined);
+                for (const i of indexes) childGroups[i].push(child);
+            }
+            const closed = !graph.openSurface;
+            const limit = closed ? parents.length : parents.length-1;
+            for (let i=0; i<limit; i++) {
+                const j=(i+1)%parents.length;
+                const a=parents[i], b=parents[j];
+                const ca=childGroups[i], cb=childGroups[j];
+                // Fan across multiple children of the same parent.
+                for (let k=0;k<ca.length-1;k++) this.triangle(a,ca[k],ca[k+1]);
+                // Bridge adjacent parent columns. Shared children are common in DEC.
+                if (ca.length && cb.length) {
+                    const x=ca[ca.length-1], y=cb[0];
+                    this.triangle(a,b,y);
+                    if (x.id !== y.id) this.triangle(a,y,x);
+                }
+            }
+        }
+    }
+
+    createConstraintFaces(graph) {
+        for (const node of graph.constraintNodes || []) {
+            if (!['MR','CLS'].includes(node.type) || ![node.x,node.y,node.z].every(Number.isFinite)) continue;
+            const connected = [...new Set((graph.constraintEdges || [])
+                .filter(e=>e.from===node.id || e.to===node.id)
+                .map(e=>e.from===node.id ? e.to : e.from))];
+            if (connected.length < 3) continue;
+            for (let i=0;i<connected.length;i++) {
+                const a=connected[i], b=connected[(i+1)%connected.length];
+                if (node.type==='MR') this.triangle(node.id,b,a);
+                else this.triangle(node.id,a,b);
+            }
+        }
+    }
+
+    createJoinedFoundationFaces(graph) {
+        const f=graph.joinFoundation;
+        if (!f?.anchors || !f?.stitches) return;
+        const byIds = ids => (ids || []).map(id=>this.byId.get(id));
+        const leftAnchors = byIds(f.anchors.left);
+        const chainAnchors = byIds(f.anchors.chain);
+        const rightAnchors = byIds(f.anchors.right);
+        const leftRound = byIds(f.stitches.left);
+        const frontBridge = byIds(f.stitches.bridgeFront);
+        const rightRound = byIds(f.stitches.right);
+        const backBridge = byIds(f.stitches.bridgeBack);
 
         if (
             [
@@ -200,10 +464,8 @@ class TopologyMeshBuilder {
         }
 
         const addQuad = (parentA, parentB, childA, childB) => {
-            graph.triangles.push(
-                [parentA.id, parentB.id, childB.id],
-                [parentA.id, childB.id, childA.id]
-            );
+            this.triangle(parentA, parentB, childB);
+            this.triangle(parentA, childB, childA);
         };
 
         for (let index = 0; index < leftAnchors.length - 1; index++) {
@@ -266,400 +528,91 @@ class TopologyMeshBuilder {
             );
         }
 
-        graph.triangles.push(
-            [
-                leftAnchors[leftAnchors.length - 1].id,
-                chainAnchors[0].id,
-                leftAnchors[0].id
-            ],
-            [
-                rightAnchors[rightAnchors.length - 1].id,
-                chainAnchors[lastChainIndex].id,
-                rightAnchors[0].id
-            ]
+        this.triangle(
+            leftAnchors[leftAnchors.length - 1],
+            chainAnchors[0],
+            leftAnchors[0]
+        );
+        this.triangle(
+            rightAnchors[rightAnchors.length - 1],
+            chainAnchors[lastChainIndex],
+            rightAnchors[0]
         );
     }
-    createOvalFoundationFaces(graph) {
-        const ovalRound =
-            graph.rounds.find(
-                round =>
-                    graph.stitches
-                        .filter(
-                            stitch =>
-                                stitch.round === round.round &&
-                                stitch.chainAnchorIndex !== undefined
-                        )
-                        .length > 0
-            );
 
-        if (!ovalRound) {
-            return;
-        }
+    orientFaces(graph) {
+        const edgeFaces = new Map();
+        graph.triangles.forEach((triangle, faceIndex) => {
+            for (let edgeIndex = 0; edgeIndex < 3; edgeIndex++) {
+                const from = triangle[edgeIndex];
+                const to = triangle[(edgeIndex + 1) % 3];
+                const key = [String(from), String(to)].sort().join(":");
+                if (!edgeFaces.has(key)) {
+                    edgeFaces.set(key, []);
+                }
+                edgeFaces.get(key).push({
+                    faceIndex,
+                    sameDirection: String(from) === key.split(":")[0]
+                });
+            }
+        });
 
-        const stitches =
-            ovalRound.stitchIds
-                .map(
-                    id =>
-                        graph.stitches.find(
-                            stitch =>
-                                stitch.id === id
-                        )
-                )
-                .filter(
-                    stitch =>
-                        stitch
-                );
+        const neighbors = graph.triangles.map(() => []);
+        edgeFaces.forEach((incidents, key) => {
+            if (incidents.length > 2) {
 
-        if (stitches.length < 3) {
-            return;
-        }
-
-        const chainStitches = new Map(
-            graph.chainNodes.map(
-                node => [
-                    node.index,
-                    graph.stitches.find(
-                        stitch =>
-                            stitch.id === node.stitchId
-                    )
-                ]
-            )
-        );
-        const findStitch = (anchorIndex, side, type) =>
-            stitches.find(
-                stitch =>
-                    stitch.chainAnchorIndex === anchorIndex &&
-                    stitch.chainSide === side &&
-                    (!type || stitch.type === type)
-            );
-        const findCluster = (anchorIndex, side, type) =>
-            stitches
-                .filter(
-                    stitch =>
-                        stitch.chainAnchorIndex === anchorIndex &&
-                        stitch.chainSide === side &&
-                        stitch.type === type
-                )
-                .sort(
-                    (a, b) =>
-                        a.chainClusterIndex - b.chainClusterIndex
-                );
-        const chain = index => chainStitches.get(index);
-        const front = index => findStitch(index, "front", "SC");
-        const back = index => findStitch(index, "back", "SC");
-        const startCluster = findCluster(2, "back", "INC");
-        const endCluster = findCluster(6, "front", "SC3");
-        const required = [
-            chain(2), chain(3), chain(4), chain(5), chain(6),
-            front(2), front(3), front(4), front(5),
-            back(3), back(4), back(5),
-            ...startCluster,
-            ...endCluster
-        ];
-
-        if (required.some(item => !item) ||
-            startCluster.length !== 2 ||
-            endCluster.length !== 3) {
-            throw new Error(
-                "Oval foundation mesh requires five chain anchors, two start stitches, and three end stitches"
-            );
-        }
-
-        const addTriangle = (a, b, c) => {
-            const abX = b.x - a.x;
-            const abZ = b.z - a.z;
-            const acX = c.x - a.x;
-            const acZ = c.z - a.z;
-            const normalY = abZ * acX - abX * acZ;
-
-            if (Math.abs(normalY) < 0.0001) {
-                throw new Error(
-                    "Oval foundation contains a degenerate triangle"
-                );
+                return;
             }
 
-            graph.triangles.push(
-                normalY > 0
-                    ? [a.id, b.id, c.id]
-                    : [a.id, c.id, b.id]
-            );
-        };
-        const addQuad = (a, b, c, d) => {
-            addTriangle(a, b, c);
-            addTriangle(a, c, d);
-        };
+            if (incidents.length !== 2) {
+                return;
+            }
 
-        addQuad(chain(2), chain(3), front(3), front(2));
-        addQuad(chain(3), chain(4), front(4), front(3));
-        addQuad(chain(4), chain(5), front(5), front(4));
+            const [a, b] = incidents;
+            const flipDifference = a.sameDirection === b.sameDirection;
+            neighbors[a.faceIndex].push({
+                faceIndex: b.faceIndex,
+                flipDifference
+            });
+            neighbors[b.faceIndex].push({
+                faceIndex: a.faceIndex,
+                flipDifference
+            });
+        });
 
-        addTriangle(chain(5), chain(6), front(5));
-        addTriangle(chain(6), chain(5), back(5));
-        addQuad(chain(3), chain(4), back(4), back(3));
-        addQuad(chain(4), chain(5), back(5), back(4));
-        addTriangle(chain(2), chain(3), back(3));
+        const flipStates = new Array(graph.triangles.length).fill(null);
+        for (let start = 0; start < graph.triangles.length; start++) {
+            if (flipStates[start] !== null) {
+                continue;
+            }
 
-        const startBoundary = [
-            back(3),
-            startCluster[0],
-            startCluster[1],
-            front(2)
-        ];
-        for (let i = 0; i < startBoundary.length - 1; i++) {
-            addTriangle(
-                chain(2),
-                startBoundary[i],
-                startBoundary[i + 1]
-            );
-        }
-
-        const endBoundary = [
-            front(5),
-            endCluster[0],
-            endCluster[1],
-            endCluster[2],
-            back(5)
-        ];
-        for (let i = 0; i < endBoundary.length - 1; i++) {
-            addTriangle(
-                chain(6),
-                endBoundary[i],
-                endBoundary[i + 1]
-            );
-        }
-    }
-    createConstraintFaces(graph) {
-        const roundEdgeMap = this.buildRoundEdgeMap(graph);
-
-        graph.constraintNodes.forEach(
-            node => {
-                if ( node.type !== "MR" && node.type !== "CLS" ) {
-                    return;
-                }
-
-                const connected = graph.constraintEdges
-                        .filter(
-                            edge => edge.from === node.id || edge.to === node.id
-                        )
-                        .map(
-                            edge => edge.from === node.id ? edge.to : edge.from
+            const queue = [start];
+            flipStates[start] = false;
+            while (queue.length > 0) {
+                const faceIndex = queue.pop();
+                for (const neighbor of neighbors[faceIndex]) {
+                    const expectedFlip =
+                        flipStates[faceIndex] !== neighbor.flipDifference;
+                    if (flipStates[neighbor.faceIndex] === null) {
+                        flipStates[neighbor.faceIndex] = expectedFlip;
+                        queue.push(neighbor.faceIndex);
+                    } else if (
+                        flipStates[neighbor.faceIndex] !== expectedFlip
+                    ) {
+                        throw new Error(
+                            "Topology mesh face winding is inconsistent"
                         );
-
-                for ( let i = 0; i < connected.length; i++ ) {
-                    const a = connected[i];
-                    const b = connected[ (i + 1) % connected.length ];
-
-                    if(node.type == "MR") { 
-                        graph.triangles.push([
-                            node.id,
-                            b,
-                            a
-                        ]);
-                    } else {
-                        graph.triangles.push([
-                            node.id,
-                            a,
-                            b
-                        ]);
                     }
                 }
             }
-        );
-    }
+        }
 
-    createVertices( graph ) {
-        graph.stitches.forEach(
-            stitch => {
-                graph.vertices.push({
-                    id: stitch.id,
-                    x: stitch.x,
-                    y: stitch.y,
-                    z: stitch.z,
-                    color: stitch.color
-                });
+        graph.triangles.forEach((triangle, faceIndex) => {
+            if (flipStates[faceIndex]) {
+                [triangle[1], triangle[2]] =
+                    [triangle[2], triangle[1]];
             }
-        );
-
-        graph.constraintNodes.forEach(
-            node => {
-
-                graph.vertices.push({
-                    id: node.id,
-                    x: node.x,
-                    y: node.y,
-                    z: node.z
-                });
-
-            }
-        );
-    }
-
-    buildRoundEdgeMap( graph ) {
-        const map = new Map();
-        graph.roundEdges.forEach(
-            edge => {
-                map.set( edge.from, edge.to );
-            }
-        );
-
-        return map;
-    }
-
-    buildChildMap( graph ) {
-        const map = new Map();        
-        graph.stitches.forEach(
-            stitch => {
-                stitch.parentIds.forEach(
-                    parentId => {
-                        if ( !map.has( parentId ) ) {
-                            map.set( parentId, [] );
-                        }
-
-                        map.get( parentId ).push( stitch.id );
-                    }
-                );
-            }
-        );
-
-        return map;
-    }
-
-    findStitch( graph, id ) {
-        return graph.stitches.find( stitch => stitch.id === id );
-    }
-
-    generateFaces( parentA, parentB, childrenA, childrenB, mesh ) {
-        if(parentA.id == parentB.id && childrenA.length>1) {
-            this.buildOneFaces(
-                    parentA,
-                    childrenA,
-                    mesh
-                );
-            return;
-        }
-        const pattern = `${childrenA.length}-${childrenB.length}`;
-        switch(pattern) {
-            case "1-1":
-            case "1-2":
-                this.buildScFaces(
-                    parentA,
-                    parentB,
-                    childrenA,
-                    childrenB,
-                    mesh
-                );
-                break;            
-            case "2-1":
-            case "2-2":
-                this.buildIncFaces(
-                    parentA,
-                    parentB,
-                    childrenA,
-                    childrenB,
-                    mesh
-                );
-
-                break;
-        }
-    }
-
-    buildOneFaces(
-        p1,
-        c1,
-        mesh
-    ) {
-        if (c1.lenth<2) {
-            return;
-        }
-
-        for(let i=0;i<c1.length;i++) {
-            mesh.triangles.push(
-                [
-                    p1.id,
-                    c1[(i+1) % c1.length],
-                    c1[i]
-                ]
-            );
-        }
-    }
-
-    buildScFaces(
-        p1,
-        p2,
-        c1,
-        c2,
-        mesh
-    ) {
-
-        if (
-            !c1[0] ||
-            !c2[0]
-        ) {
-            return;
-        }
-
-        mesh.triangles.push(
-            [
-                p1.id,
-                p2.id,
-                c2[0]
-            ]
-        );
-
-        if (c1[0] === c2[0]) {
-            return;
-        }
-
-        mesh.triangles.push(
-            [
-                p1.id,
-                c2[0],
-                c1[0]
-            ]
-        );
-    }
-
-    buildIncFaces(
-        p1,
-        p2,
-        c1,
-        c2,
-        mesh
-    ) {
-
-        if (
-            c1.length < 2
-        ) {
-            return;
-        }
-
-        mesh.triangles.push(
-            [
-                p1.id,
-                c1[1],
-                c1[0]
-            ]
-        );
-
-        mesh.triangles.push(
-            [
-                p1.id,
-                p2.id,
-                c1[1]
-            ]
-        );
-
-        if (
-            c2[0]
-        ) {
-
-            mesh.triangles.push(
-                [
-                    p2.id,
-                    c2[0],
-                    c1[1]
-                ]
-            );
-        }
+        });
     }
 }
+window.TopologyMeshBuilder = TopologyMeshBuilder;

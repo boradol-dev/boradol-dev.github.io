@@ -80,7 +80,7 @@ const earStitches = new Map(
 assert.equal(ear.mount.anchor, "start");
 assert.equal(ear.isChainPanel, true);
 assert.equal(ear.openSurface, true);
-assert.equal(earRound.stitchIds.length, 15);
+assert.equal(earRound.stitchIds.length, 17);
 assert.equal(
     earRound.stitchIds.filter(id => earStitches.get(id).type === "SC").length,
     4
@@ -91,7 +91,7 @@ assert.equal(
 );
 assert.equal(
     earRound.stitchIds.filter(id => earStitches.get(id).type === "DC").length,
-    7
+    9
 );
 
 const startStitchId = earRound.stitchIds[0];

@@ -277,7 +277,9 @@ class StitchGeometryBuilder {
             const stitchHeight = {
                 SC: layerHeight * 0.5,
                 HDC: layerHeight * 0.75,
-                DC: layerHeight
+                DC: layerHeight,
+                TR: layerHeight * 1.25,
+                DTR: layerHeight * 1.5
             }[stitch.type];
             if (stitchHeight === undefined) {
                 throw new Error(
@@ -627,24 +629,35 @@ class StitchGeometryBuilder {
                 );
             }
 
+            const heightScale = {
+                SC: 0.5,
+                HDC: 0.75,
+                DC: 1.0,
+                TR: 1.25,
+                DTR: 1.5
+            };
+
+            const height = 20 * (heightScale[stitch.type] ?? 0.5);
+
             let x = anchor.x;
-            let z = stitch.chainSide === "back" ? 12 : -12;
+            let z = stitch.chainSide === "back"
+                    ? height
+                    : -height;
 
-            if (
-                stitch.type === "SC3" &&
-                stitch.chainAnchorIndex === 6
+           if (
+                stitch.chainSide === "tip" &&
+                stitch.chainClusterCount > 1
             ) {
-                const endpointPositions = [
-                    { x: -8, z: -12 },
-                    { x: 8, z: -8 },
-                    { x: 8, z: 8 }
-                ];
-                const offset =
-                    endpointPositions[stitch.chainClusterIndex];
+                const ratio =
+                    stitch.chainClusterIndex /
+                    (stitch.chainClusterCount - 1);
 
-                x += offset.x;
-                z = offset.z;
+                const angle = Math.PI * ratio;
+
+                x += Math.sin(angle) * height;
+                z = -Math.cos(angle) * height;
             }
+
 
             if (
                 stitch.type === "INC" &&

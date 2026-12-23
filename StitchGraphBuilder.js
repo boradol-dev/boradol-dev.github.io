@@ -338,68 +338,136 @@ class StitchGraphBuilder {
                 break;
 
             case "SC":
-                for ( let i = 0; i < op.count; i++ ) {
-                    if ( graph.chainCursor !== null ) {
-                        const anchor = graph.chainCursor;
+            case "HDC":
+            case "DC":
+            case "TR":
+            case "DTR":
+            case "CLUSTER": {
+
+                const stitchType =
+                    op.type === "CLUSTER"
+                        ? op.stitchType
+                        : op.type;
+
+                const isCluster =
+                    op.type === "CLUSTER";
+
+                // 일반 뜨기는 count개의 부모를 소비
+                // CLUSTER는 부모 1개를 소비하고 count개 생성
+                const repeatCount =
+                    isCluster ? 1 : op.count;
+
+                const outputCount =
+                    isCluster ? op.count : 1;
+
+                for (let i = 0; i < repeatCount; i++) {
+
+                    let parent;
+                    let anchor = null;
+
+                    if (graph.chainCursor !== null) {
+
+                        anchor = graph.chainCursor;
+
                         const chainNode =
                             graph.chainNodes.find(
-                                node =>
-                                    node.index === anchor
+                                node => node.index === anchor
                             );
 
-                        if ( graph.chainDirection === "reverse" ) {
-                            graph.chainCursor--;
-                        } else {
-                            graph.chainCursor++;
+                        if (!chainNode) {
+                            throw new Error(
+                                `Missing chain anchor ${anchor}`
+                            );
                         }
+
+                        parent = graph.stitches.find(
+                            stitch =>
+                                stitch.id === chainNode.stitchId
+                        );
+
+                    } else {
+
+                        parent =
+                            previousRound[parentIndex++];
+
+                    }
+
+                    if (!parent) {
+                        throw new Error(
+                            `${stitchType} parent missing at R${roundNumber}`
+                        );
+                    }
+
+                    const isTip =
+                        graph.chainCursor !== null &&
+                        graph.chainDirection === "forward" &&
+                        graph.chainCursor === graph.chainNodes.length &&
+                        isCluster;
+
+                    for (let j = 0; j < outputCount; j++) {
 
                         const stitch = this.createStitch(
                             roundNumber,
-                            "SC",
-                            chainNode ? [chainNode.stitchId] : []
+                            stitchType,
+                            [parent.id],
+                            j
                         );
 
-                        stitch.chainAnchorIndex = anchor;
-                        stitch.chainSide =
-                            graph.chainDirection === "reverse"
-                                ? "back"
-                                : "front";
+                        if (isCluster) {
 
-                        graph.stitches.push( stitch );
-                        currentRound.push( stitch );
-                        if (chainNode) {
-                            graph.parentEdges.push({
-                                from: chainNode.stitchId,
-                                to: stitch.id,
-                                type: "SC"
-                            });
+                            stitch.clusterIndex = j;
+                            stitch.clusterCount = outputCount;
+
                         }
-                        continue;
-                    }
 
-                    const parent = previousRound[ parentIndex++ ];
-                    if (!parent) {
-                        console.error(
-                            "SC Parent Missing",
-                            {
-                                roundNumber,
-                                parentIndex,
-                                previousRound
+                        if (anchor !== null) {
+
+                            stitch.chainAnchorIndex = anchor;
+
+                            stitch.chainSide = isTip
+                                ? "tip"
+                                : graph.chainDirection === "reverse"
+                                    ? "back"
+                                    : "front";
+
+                            if (isCluster) {
+                                stitch.chainClusterIndex = j;
+                                stitch.chainClusterCount =
+                                    outputCount;
                             }
-                        );
+                        }
+
+                        graph.stitches.push(stitch);
+                        currentRound.push(stitch);
+
+                        graph.parentEdges.push({
+                            from: parent.id,
+                            to: stitch.id,
+                            type: stitchType
+                        });
                     }
 
-                    const stitch = this.createStitch( roundNumber, "SC", [ parent.id ] );
+                    // 사슬 기반 구조에서 커서 이동
+                    if (anchor !== null) {
 
-                    graph.stitches.push( stitch );
-                    currentRound.push( stitch );
-                    graph.parentEdges.push({
-                        from: parent.id,
-                        to: stitch.id,
-                        type: "SC"
-                    });
+                        if (isTip) {
+
+                            graph.chainDirection = "reverse";
+                            graph.chainCursor--;
+
+                        } else {
+
+                            graph.chainCursor +=
+                                graph.chainDirection === "reverse"
+                                    ? -1
+                                    : 1;
+
+                        }
+                    }
                 }
+
                 break;
+            }
 
             case "BOB":
                 for ( let i = 0; i < op.count; i++ ) {
@@ -431,86 +499,6 @@ class StitchGraphBuilder {
                         from: parent.id,
                         to: stitch.id,
                         type: "BOB"
-                    });
-                }
-                break;
-
-            case "HDC":
-            case "DC":
-                for (let i = 0; i < op.count; i++) {
-                    if (graph.chainCursor !== null) {
-                        const isTurnCluster =
-                            graph.isChainPanel &&
-                            graph.chainDirection === "forward" &&
-                            graph.chainCursor === graph.chainNodes.length &&
-                            op.count > 1;
-                        const anchor = graph.chainCursor;
-                        const chainNode = graph.chainNodes.find(
-                            node => node.index === anchor
-                        );
-
-                        if (!chainNode) {
-                            throw new Error(
-                                `Missing chain anchor ${anchor} for ${op.type}`
-                            );
-                        }
-
-                        const stitch = this.createStitch(
-                            roundNumber,
-                            op.type,
-                            [chainNode.stitchId],
-                            isTurnCluster ? i : 0
-                        );
-                        stitch.chainAnchorIndex = anchor;
-                        stitch.chainSide = isTurnCluster
-                            ? "tip"
-                            : graph.chainDirection === "reverse"
-                                ? "back"
-                                : "front";
-                        if (isTurnCluster) {
-                            stitch.chainClusterIndex = i;
-                            stitch.chainClusterCount = op.count;
-                        }
-
-                        graph.stitches.push(stitch);
-                        currentRound.push(stitch);
-                        graph.parentEdges.push({
-                            from: chainNode.stitchId,
-                            to: stitch.id,
-                            type: op.type
-                        });
-
-                        if (isTurnCluster) {
-                            if (i === op.count - 1) {
-                                graph.chainCursor--;
-                                graph.chainDirection = "reverse";
-                            }
-                        } else if (graph.chainDirection === "reverse") {
-                            graph.chainCursor--;
-                        } else {
-                            graph.chainCursor++;
-                        }
-                        continue;
-                    }
-
-                    const parent = previousRound[parentIndex++];
-                    if (!parent) {
-                        throw new Error(
-                            `${op.type} has no parent stitch in round ${roundNumber}`
-                        );
-                    }
-
-                    const stitch = this.createStitch(
-                        roundNumber,
-                        op.type,
-                        [parent.id]
-                    );
-                    graph.stitches.push(stitch);
-                    currentRound.push(stitch);
-                    graph.parentEdges.push({
-                        from: parent.id,
-                        to: stitch.id,
-                        type: op.type
                     });
                 }
                 break;
@@ -555,41 +543,6 @@ class StitchGraphBuilder {
             case "SK":
                 if ( graph.chainCursor !== null ) {
                     graph.chainCursor += op.count;
-                }
-                break;
-
-            case "SC3":
-                for ( let i = 0; i < op.count; i++ ) {
-                    const chainNode =
-                        graph.chainNodes.find(
-                            node =>
-                                node.index === graph.chainCursor
-                        );
-                    const stitch = this.createStitch(
-                        roundNumber,
-                        "SC3",
-                        chainNode ? [chainNode.stitchId] : []
-                    );
-
-                    stitch.chainAnchorIndex =
-                        graph.chainCursor;
-                    stitch.chainClusterIndex = i;
-                    stitch.chainSide = "front";
-
-                    graph.stitches.push( stitch );
-                    currentRound.push( stitch );
-                    if (chainNode) {
-                        graph.parentEdges.push({
-                            from: chainNode.stitchId,
-                            to: stitch.id,
-                            type: "SC3"
-                        });
-                    }
-                }
-
-                if ( graph.chainCursor !== null ) {
-                    graph.chainCursor--;
-                    graph.chainDirection = "reverse";
                 }
                 break;
 

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <script src="AmiTokenizer.js"></script>
+    <script src="AmiParser.js"></script>
+    <script src="StitchGraphBuilder.js"></script>
+    <script src="StitchGeometryBuilder.js"></script>
+    
+    <script src="TopologyMeshBuilder.js"></script>
+
+    <script src="ThreeJsRenderer.js"></script>
+    <script src="ThreeJsMeshRenderer.js"></script>
+
+    <script src="three.min.js"></script>
+    <script src="OrbitControls.js"></script>
+</head>
+<body>
+    <div id="viewer" style="width: 100%; height: 100vh;"></div>
+    <script>
+        console.log("Hello, World!");
+
+        const content = `
+            cat-single-file
+
+            @part head-oval
+            R1: CH 6, SK 1, SC 4, SC(3), SC 3, INC = 12
+            R2: INC +[ear:a], SC 3, +[ear:b] INC 3 +[ear:b], SC 3, +[ear:a] INC 2 = 18
+            R3: SC INC +[ear:a], SC 3 +[ear:b] (SC, INC)*3 +[ear:b], SC 3, +[ear:a] (SC, INC)*2 = 24
+            R4: SC 24 = 24
+            R5: SC 10 +[eye.png:a], SC 4 +[eye.png:b], SC 10 = 24
+            R6-R8: SC 24 = 24
+            R9: (SC, DEC, SC)*6 = 18
+            R10: (SC, DEC)*6 = 12
+            R11: DEC 2 +[body-leg] DEC 2 +[body-leg] DEC 2 +[body-leg] = 6
+            @endpart
+
+            @part body-leg
+            @leg a
+            R1: MR 12 = 12
+            R2-R7: SC 12 = 12
+            @endleg
+            @leg b
+            R1: MR 12 = 12
+            R2-R7: SC 12 = 12
+            @endleg
+            @mount R10
+            @join-legs a=12 b=12 ch=3
+            R1: JLEG = 30
+            R2: SC 30 = 30
+            R3: (SC 4, INC)*6 = 36
+            R4: SC 9 +[arm:a], SC 18 +[arm:b], SC 9 = 36
+            R5: SC 36 = 36
+            R6: (SC 4, DEC)*6 = 30
+            R7: (SC 3, DEC)*6 = 24
+            R8: (SC 2, DEC)*6 = 18
+            R9: (SC, DEC)*6 = 12
+            R10: DEC 6 = 6
+            @endpart
+
+            @part ear
+            @mount R4
+            R1: [white] MR 4 = 4
+            R2-R4: [blue] SC 4 = 4
+            @endpart
+
+            @part arm
+            @mount R2
+            R1: [white] MR 4 = 4
+            R2: [blue] SC 4 = 4
+            @endpart
+        `;
+        // R1: ch 6, sk, sc 2, hdc 2, dc(5), hdc 2, sc 2 = 13
+        // R1: CH 6, SK 1, SC 4, SC(3), SC 3, INC = 12
+        /*
+        R1: CH 6, SK 1, SC 4, SC(3), SC 3, INC = 12 
+            R2: INC +[ear:a], SC 3, +[ear:b] INC 3 +[ear:b], SC 3, +[ear:a] INC 2 = 18
+            R3: sc INC +[ear:a], SC 3 +[ear:b] (sc, inc)*3 +[ear:b], sc 3, +[ear:a] (sc, inc)*2  = 24
+            R4: sc 24 = 24
+            R5: sc 10 +[eye.png:a], sc 4 +[eye.png:b], sc 10 = 24
+            R6-R8: sc 24 = 24
+            R9: (sc, dec, sc)*6 = 18
+            R10: (sc, dec)*6 = 12
+            R11: dec 2 +[body] dec 2 +[body] dec 2 +[body] = 6
+        */
+
+        const tokenizer = new AmiTokenizer();
+        const tokens = tokenizer.tokenize(content);
+        // console.log(tokens);
+
+        const parser = new AmiParser();
+        const ast = parser.parse(tokens);
+        console.log(ast);
+
+        // const graphBuilder = new StitchGraphBuilder();
+        // const graph = graphBuilder.build(ast);
+        // console.log(graph);
+
+        // const geometryBuilder = new StitchGeometryBuilder();
+        // const geometry = geometryBuilder.build(graph);
+        // console.log(JSON.stringify(geometry, null, 2));
+
+        // const meshBuilder = new TopologyMeshBuilder();
+        // const mesh = meshBuilder.build(geometry);
+        // console.log(JSON.stringify(mesh, null, 2));
+
+        // const renderer = new ThreeJsRenderer( document.getElementById( "viewer" ) );
+        // renderer.render(geometry);
+
+        // const renderer = new ThreeJsMeshRenderer( document.getElementById( "viewer" ) );
+        // renderer.render(mesh);
+    </script>
+</body>
+</html>

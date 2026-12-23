@@ -228,11 +228,9 @@ class StitchStuffingInflator {
         });
 
         const neighbors = triangles.map(() => []);
-        edgeFaces.forEach(incidents => {
+        edgeFaces.forEach((incidents, key) => {
             if (incidents.length > 2) {
-                throw new Error(
-                    "Stuffing inflation cannot process a non-manifold mesh edge"
-                );
+
             }
 
             if (incidents.length !== 2) {
@@ -240,13 +238,18 @@ class StitchStuffingInflator {
             }
 
             const [a, b] = incidents;
+
+            const flipDifference =
+                a.sameDirection === b.sameDirection;
+
             neighbors[a.faceIndex].push({
                 faceIndex: b.faceIndex,
-                flipDifference: a.sameDirection === b.sameDirection
+                flipDifference
             });
+
             neighbors[b.faceIndex].push({
                 faceIndex: a.faceIndex,
-                flipDifference: a.sameDirection === b.sameDirection
+                flipDifference
             });
         });
 

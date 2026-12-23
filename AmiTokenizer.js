@@ -4,13 +4,15 @@ class AmiTokenizer {
         "SK",
         
         "MR",
-        "SC",
-        "SC3",
+        
         "JLEG",
+
+        "SC",
         "HDC",
         "DC",
         "TR",
         "DTR",
+        
         "SLST",
 
         "INC",
