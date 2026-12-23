@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-23T07:09:36.056Z",
+  "content": "판다\n\n@part head\nR1: MR 6 = 6\nR2: inc 6 = 12\nR3: (sc, inc)*2 +[ear:a], (sc, inc)*3 +[ear:b], sc, inc = 18\nR4: (sc, inc, sc)*6 = 24\nR5-R6: sc 10 +[eye.png:a], sc 4 +[eye.png:b], sc 10 = 24\nR7-R9: sc 24 = 24\nR10: (sc, dec, sc)*6 = 18\nR11: dec 3 +[body] dec 3 +[body] dec 3 +[body] = 9\n@endpart\n\n@part ear\n@mount start\nR1: [black] CH 2, SK 1, SC(6) = 6\n@endpart\n\n@part body\n@mount R6\nR1: MR 6 = 6\nR2: inc 6 = 12\nR3: sc 4 +[foot:a] sc 4 +[foot:b] sc 4 = 12\nR4: sc 12 = 12\nR5: [black] sc 4 +[arm:a] sc 4 +[arm:b] sc 4 = 12\nR6: (sc 2, dec)*3 = 9\n@endpart\n\n@part arm\n@mount R2\nR1: [black] mr 4 = 4\nR2: sc 4 = 4\n@endpart\n\n@part foot\n@mount R2\nR1: [black] mr 6 = 6\nR2: sc 6 = 6\n@endpart"
+}
