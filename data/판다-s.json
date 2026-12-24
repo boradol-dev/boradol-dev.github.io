@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-24T01:02:51.593Z",
+  "content": "판다\n\nR1: MR 6 = 6\nR2: inc 6 = 12\nR3: sc, inc, [black] bob, [white] inc, (sc, inc)*2, [black] bob, [white] inc, sc, inc = 18\nR4: (sc, inc, sc)*6 = 24\nR5: sc 24 = 24\nR6: sc 8, [black] sc 2 , [white] sc 4 , [black] sc 2, [white] sc 8 = 24\nR7-R8: sc 7, [black] sc 3 +[eye-.png:a] sc , [white] sc 2 , [black] sc +[eye-.png:b] sc 3, [white] sc 7 = 24\nR9: sc 24 = 24\nR10: (sc, dec)*8 = 16\nR11: [black] sc 16 = 16\nR12: sc 5, bob, sc 4, bob, sc 5 = 16\nR13-R14: [white] sc 16 = 16\nR15: sc 5, [black] bob, [white] sc 4, [black] bob, [white] sc 4, [black] bob = 16\nR16: [white] dec 8 cls = 8\n"
+}
