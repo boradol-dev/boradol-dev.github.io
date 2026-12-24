@@ -2,7 +2,7 @@ class ThreeJsMeshRenderer {
     constructor(container) {
         this.container = container;
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color( 0xcccccc );
+        this.scene.background = new THREE.Color( 0xffffff );
 
         // 1. 부모(container)의 실제 가로/세로 크기 가져오기
         const width = this.container.clientWidth || 100;
@@ -19,6 +19,13 @@ class ThreeJsMeshRenderer {
 
         this.renderer = new THREE.WebGLRenderer({ antialias: true });
         this.renderer.setSize( width, width );
+
+        // 2. OutlineEffect로 감싸기
+        this.effect = new THREE.OutlineEffect(this.renderer, {
+            defaultThickness: 0.003, // 외곽선 두께
+            defaultColor: [0, 0, 0], // 외곽선 색상 (RGB 0~1 범위, 검은색)
+            defaultAlpha: 1.0        // 투명도
+        });
 
         container.appendChild(
             this.renderer.domElement
@@ -366,7 +373,8 @@ class ThreeJsMeshRenderer {
     animate() {
         requestAnimationFrame( () => this.animate() );
         this.controls.update();
-        this.renderer.render( this.scene, this.camera );
+        this.effect.render( this.scene, this.camera );
+        // this.renderer.render( this.scene, this.camera );
     }
 }
 
