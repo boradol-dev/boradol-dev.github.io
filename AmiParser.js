@@ -40,17 +40,21 @@ class AmiParser {
             parts: []
         };
 
-        // Head
+        // head
         if ( this.current()?.type === "IDENTIFIER" ) {
             document.part = this.advance().value;
         } else {
             throw new Error("Part name expected");
         }
 
+        // @part head
         if (this.current()?.type === "PART_START") {
             return this.parseProject(document);
         }
 
+        // head
+        // body
+        // ear
         if ( this.current()?.type === "IDENTIFIER" ) {
             // 도형 추가
             while ( this.current()?.type === "IDENTIFIER" ) {
@@ -322,13 +326,16 @@ class AmiParser {
             round => this.hasOperation(round.operations, "JLEG")
         );
         const firstRound = part.rounds[0];
+        const stitchOps = firstRound?.operations.filter(
+            op => op.type !== "COLOR"
+        ) ?? [];
         const expectedCount =
             config.leftCount + config.rightCount + config.chainCount * 2;
         if (
             !firstRound ||
             firstRound.round.value !== 1 ||
-            firstRound.operations.length !== 1 ||
-            firstRound.operations[0].type !== "JLEG" ||
+            stitchOps.length !== 1 ||
+            stitchOps[0].type !== "JLEG" ||
             firstRound.expectedCount !== expectedCount ||
             joinedRounds.length !== 1
         ) {
@@ -418,13 +425,16 @@ class AmiParser {
         }
 
         const firstRound = document.rounds[0];
+        const stitchOps = firstRound?.operations.filter(
+            op => op.type !== "COLOR"
+        ) ?? [];
         const expectedCount =
             left.count + right.count + chainCount * 2;
         if (
             document.rounds.length === 0 ||
             firstRound.round.value !== 1 ||
-            firstRound.operations.length !== 1 ||
-            firstRound.operations[0].type !== "JLEG" ||
+            stitchOps.length !== 1 ||
+            stitchOps[0].type !== "JLEG" ||
             firstRound.expectedCount !== expectedCount ||
             joinedRounds.length !== 1
         ) {

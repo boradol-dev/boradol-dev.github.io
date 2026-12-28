@@ -12,17 +12,28 @@ class AmiTokenizer {
         "DC",
         "TR",
         "DTR",
+
+        "X",
+        "T",
+        "F",
+        "E",
         
         "SLST",
 
         "INC",
         "DEC",
 
+        "V",
+        "A",
+
         "BLO",
         "FLO",
 
         "BOB",
         "POP",
+
+        "Q",
+        "G",
 
         "FO",
         "CLS"
