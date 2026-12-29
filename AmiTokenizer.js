@@ -36,7 +36,8 @@ class AmiTokenizer {
         "G",
 
         "FO",
-        "CLS"
+        "CLS",
+        "FCLS"
     ]);
 
     tokenize(text) {

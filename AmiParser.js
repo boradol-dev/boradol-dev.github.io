@@ -539,6 +539,7 @@ class AmiParser {
             case "ATTACH":
             case "FO":
             case "CLS":
+            case "FCLS":
                 return this.advance();
         }
 

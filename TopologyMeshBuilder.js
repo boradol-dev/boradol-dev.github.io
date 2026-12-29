@@ -31,6 +31,7 @@ class TopologyMeshBuilder {
         this.createConstraintFaces(graph);
         this.createJoinedFoundationFaces(graph);
         this.orientFaces(graph);
+        this.createFlatClosureFaces(graph);
         return graph;
     }
 
@@ -613,6 +614,44 @@ class TopologyMeshBuilder {
                     [triangle[2], triangle[1]];
             }
         });
+    }
+
+    createFlatClosureFaces(graph) {
+
+        if (!graph.flatClosures?.length) {
+            return;
+        }
+
+        for (const closure of graph.flatClosures) {
+
+            const ids = closure.stitchIds;
+            const n = ids.length;
+
+            for (let i = 1; i < n / 2; i++) {
+
+                const a = ids[i - 1];
+                const b = ids[i];
+                const c = ids[n - i];
+
+                this.triangle(a, b, c);
+
+                if (i > 1) {
+                    const d = ids[n - i + 1];
+
+                    this.triangle(
+                        a,
+                        c,
+                        d
+                    );
+                }
+            }
+
+            this.triangle(
+                ids[n / 2 - 1],
+                ids[n / 2],
+                ids[n / 2 + 1]
+            );
+        }
     }
 }
 window.TopologyMeshBuilder = TopologyMeshBuilder;

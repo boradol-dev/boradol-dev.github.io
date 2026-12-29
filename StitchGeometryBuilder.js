@@ -46,6 +46,8 @@ class StitchGeometryBuilder {
 
         this.positionConstraintNodes( graph );
 
+        this.solveFlatClosures(graph);
+
         return graph;
     }
 
@@ -680,6 +682,34 @@ class StitchGeometryBuilder {
         });
     }
 
+    solveFlatClosures(graph) {
+
+        if (!graph.flatClosures?.length) {
+            return;
+        }
+
+        const stitchMap = new Map(
+            graph.stitches.map(s => [s.id, s])
+        );
+
+        for (const closure of graph.flatClosures) {
+
+            for (const [leftId, rightId] of closure.pairs) {
+
+                const a = stitchMap.get(leftId);
+                const b = stitchMap.get(rightId);
+
+                if (!a || !b) continue;
+
+                this.solveDistance(
+                    a,
+                    b,
+                    2
+                );
+            }
+        }
+    }
+
     positionConstraintNodes( graph ) {
         if ( !graph.constraintNodes || graph.constraintNodes.length === 0 ) {
             return;
@@ -698,6 +728,37 @@ class StitchGeometryBuilder {
                 node.z = center.z;
             }
         );
+    }
+
+    solveDistance(a, b, targetLength, stiffness = 1.0) {
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dz = b.z - a.z;
+
+        const distance = Math.hypot(dx, dy, dz);
+
+        if (distance < 1e-8) {
+            return;
+        }
+
+        const correction =
+            (distance - targetLength) / distance;
+
+        const factor = correction * stiffness * 0.5;
+
+        const offsetX = dx * factor;
+        const offsetY = dy * factor;
+        const offsetZ = dz * factor;
+
+        // 두 코를 서로 가까워지거나 멀어지도록 이동
+        a.x += offsetX;
+        a.y += offsetY;
+        a.z += offsetZ;
+
+        b.x -= offsetX;
+        b.y -= offsetY;
+        b.z -= offsetZ;
     }
 
     getRoundCenter( graph, roundNumber ) {

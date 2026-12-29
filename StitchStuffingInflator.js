@@ -13,6 +13,12 @@ class StitchStuffingInflator {
         this.poleBendingMultiplier = 3;
         this.minimumStitchDistance = 15;
         this.maximumStitchDistance = 20;
+
+        // FCLS 접힘 설정
+        this.flatClosureDistance = 15; // 2
+        this.flatClosureStiffness = 0.9;
+        this.flatClosureIterations = 4;
+
         this.lastIterations = 0;
         this.lastMaxMovement = 0;
         this.converged = false;
@@ -166,6 +172,12 @@ class StitchStuffingInflator {
                 this.constraintIterations
             );
 
+            this.solveFlatClosures(
+                mesh,
+                vertexIndexById,
+                vertexWeights
+            );
+
             const maxMovement =
                 this.calculateMaxMovement(
                     mesh.vertices,
@@ -194,6 +206,30 @@ class StitchStuffingInflator {
             vertexWeights,
             this.constraintIterations * 64
         );
+
+        this.solveFlatClosures(
+            mesh,
+            vertexIndexById,
+            vertexWeights
+        );
+
+        // 일반 거리 제약과 FCLS 제약을 번갈아 보정
+        for (let i = 0; i < 100; i++) {
+
+            this.solveFlatClosures(
+                mesh,
+                vertexIndexById,
+                vertexWeights
+            );
+
+            this.solveEdgeBounds(
+                mesh.vertices,
+                boundedStitchConnections,
+                vertexWeights,
+                this.constraintIterations
+            );
+        }
+
         this.validateEdgeBounds(mesh.vertices, boundedStitchConnections);
 
         mesh.triangles = orientedTriangles.map(
@@ -986,14 +1022,109 @@ class StitchStuffingInflator {
                 Math.max(edge.maximumLength, 1) * 0.001;
 
             if (
+                !Number.isFinite(distance) ||
                 distance < edge.minimumLength - tolerance ||
                 distance > edge.maximumLength + tolerance
             ) {
+                console.error("Edge bounds violation", {
+                    vertexA: vertices[edge.a].id,
+                    vertexB: vertices[edge.b].id,
+                    distance,
+                    minimum: edge.minimumLength,
+                    maximum: edge.maximumLength
+                });
+
                 throw new Error(
                     "Stuffing inflation could not satisfy mesh edge bounds"
                 );
             }
         });
+    }
+
+    solveFlatClosures(
+        mesh,
+        vertexIndexById,
+        vertexWeights
+    ) {
+
+        if (!mesh.flatClosures?.length) {
+            return;
+        }
+
+        const vertices = mesh.vertices;
+
+        for (
+            let iteration = 0;
+            iteration < this.flatClosureIterations;
+            iteration++
+        ) {
+
+            for (const closure of mesh.flatClosures) {
+
+                for (const [leftId, rightId] of closure.pairs) {
+
+                    const indexA = vertexIndexById.get(leftId);
+                    const indexB = vertexIndexById.get(rightId);
+
+                    if (
+                        indexA === undefined ||
+                        indexB === undefined
+                    ) {
+                        continue;
+                    }
+
+                    const a = vertices[indexA];
+                    const b = vertices[indexB];
+
+                    const weightA = vertexWeights[indexA];
+                    const weightB = vertexWeights[indexB];
+
+                    const totalWeight = weightA + weightB;
+
+                    if (totalWeight <= 0) {
+                        continue;
+                    }
+
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const dz = b.z - a.z;
+
+                    const distance = Math.hypot(
+                        dx,
+                        dy,
+                        dz
+                    );
+
+                    if (distance < 1e-8) {
+                        continue;
+                    }
+
+                    // 목표 거리보다 멀어졌을 때만 당김
+                    if (distance <= this.flatClosureDistance) {
+                        continue;
+                    }
+
+                    const correction =
+                        (distance - this.flatClosureDistance) /
+                        distance *
+                        this.flatClosureStiffness;
+
+                    const moveA =
+                        weightA / totalWeight;
+
+                    const moveB =
+                        weightB / totalWeight;
+
+                    a.x += dx * correction * moveA;
+                    a.y += dy * correction * moveA;
+                    a.z += dz * correction * moveA;
+
+                    b.x -= dx * correction * moveB;
+                    b.y -= dy * correction * moveB;
+                    b.z -= dz * correction * moveB;
+                }
+            }
+        }
     }
 
     syncGraphPositions(mesh) {

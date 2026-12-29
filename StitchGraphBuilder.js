@@ -643,6 +643,44 @@ class StitchGraphBuilder {
                     currentRound
                 );
                 break;
+            case "FCLS": {
+                const stitches = currentRound;
+                const count = stitches.length;
+
+                if (count < 4 || count % 2 !== 0) {
+                    throw new Error(
+                        "FCLS requires an even stitch count of at least 4"
+                    );
+                }
+
+                const pairs = [];
+
+                for (let i = 1; i < count / 2; i++) {
+
+                    const left = stitches[i];
+                    const right = stitches[count - i];
+
+                    pairs.push([
+                        left.id,
+                        right.id
+                    ]);
+                }
+
+                graph.flatClosures ??= [];
+
+                graph.flatClosures.push({
+                    type: "FCLS",
+                    round: roundNumber,
+                    stitchIds: stitches.map(s => s.id),
+                    pairs,
+                    endpoints: [
+                        stitches[0].id,
+                        stitches[count / 2].id
+                    ]
+                });
+
+                break;
+            }
         }
 
         return parentIndex;
