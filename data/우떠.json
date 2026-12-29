@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-29T04:28:45.058Z",
+  "content": "우떠\n\n@part head\n  R1: mr 6 = 6\n  R2: inc 6 = 12\n  R3: (sc, inc)*6 = 18\n  R4: (sc, inc, sc)*6 = 24\n  R5: sc 10, [black] sc 4, [white] sc 10 = 24\n  R6-R7: sc 8 [black] sc 2 +[eye-.png:a], sc 4 +[eye-.png:b], sc 2, [white] sc 8 = 24\n  R8: sc 8 [black] sc 3, [white] sc 2 , [black] sc 3, [white] sc 8 = 24\n  R9: sc 24 = 24\n  R10: (sc, dec, sc)*6 = 18\n  R11: dec 3 +[body], dec 3 +[body], dec 3 +[body] = 9\n@endpart\n\n@part body\n@mount R6\n  R1: mr 6 = 6\n  R2: inc 6 = 12\n  R3: sc 4, +[foot:a], sc 4, +[foot:b], sc 4 = 12\n  R4: sc 12 = 12\n  R5: sc 4, +[arm:a], sc 4, +[arm:b], sc 4 = 12\n  R6: (sc, dec, sc)*3 = 9\n@endpart\n\n@part arm\n@mount R2\n  R1: mr 4 = 4\n  R2: sc 4 = 4\n@endpart\n\n@part foot\n@mount R2\n  R1: mr 6 = 6\n  R2: sc 6 = 6\n@endpart"
+}
