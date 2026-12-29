@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-29T02:27:01.968Z",
+  "content": "코알라\n\n@part head\n  R1: [steelblue] mr 6 = 6\n  R2: inc 6 = 12\n  R3: (sc, inc)*6 = 18\n  R4: (sc, inc, sc)*6 = 24\n  R5: sc 8 +[ear:a], sc 8 +[ear:b], sc 8 = 24\n  R6-R7: sc 10 +[eye.png:a], sc 2 +[nose0.png:c], sc 2 +[eye.png:b], sc 10 = 24\n  R8: sc 12 +[nose0.png:c], sc 12 = 24\n  R9: sc 24 = 24\n  R10: (sc, dec, sc)*6 = 18\n  R11: dec 3 +[body], dec 3 +[body], dec 3 +[body] = 9\n@endpart\n\n@part ear\n@mount R3\n  R1: [steelblue] mr 6 = 6\n  R2: (sc, inc)*3 = 9\n  R3: sc 9 = 9\n@endpart\n\n@part body\n@mount R6\n  R1: [steelblue] mr 6 = 6\n  R2: inc 6 = 12\n  R3: sc 4, +[foot:a], sc 4, +[foot:b], sc 4 = 12\n  R4: sc 12 = 12\n  R5: sc 4, +[arm:a], sc 4, +[arm:b], sc 4 = 12\n  R6: (sc, dec, sc)*3 = 9\n@endpart\n\n@part arm\n@mount R2\n  R1: [steelblue] mr 4 = 4\n  R2: sc 4 = 4\n@endpart\n\n@part foot\n@mount R2\n  R1: [steelblue] mr 6 = 6\n  R2: sc 6 = 6\n@endpart"
+}

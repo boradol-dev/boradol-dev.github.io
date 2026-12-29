@@ -99,6 +99,9 @@ class ThreeJsMeshRenderer {
             pink:   new THREE.Color(0xff69b4), // 분홍
             brown:  new THREE.Color(0x9a6324), // 갈색
             gray:   new THREE.Color(0x808080), // 회색
+            skyblue: new THREE.Color(0x42d4f4), // 하늘색
+            steelblue: new THREE.Color(0x509edb), // 강철색
+            cadetblue: new THREE.Color(0x66a9b8), // 군청색
             white:  new THREE.Color(0xffffff), // 흰색
             black:  new THREE.Color(0x111111)  // 검정
         };
@@ -190,6 +193,9 @@ class ThreeJsMeshRenderer {
             pink: 0xff69b4,
             brown: 0x9a6324,
             gray: 0x808080,
+            skyblue: 0x42d4f4,
+            steelblue: 0x509edb,
+            cadetblue: 0x66a9b8,
             white: 0xffffff,
             black: 0x111111
         };

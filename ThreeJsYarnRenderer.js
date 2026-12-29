@@ -70,7 +70,8 @@ class ThreeJsYarnRenderer {
         if (this.materials.has(key)) return this.materials.get(key);
         const colors = {
             red: 0xe6194b, orange: 0xf58231, yellow: 0xffe119,
-            green: 0x3cb44b, blue: 0x4363d8, navy: 0x000075,
+            green: 0x3cb44b, blue: 0x4363d8,  skyblue: 0x42d4f4,
+            steelblue: 0x509edb, cadetblue: 0x66a9b8, navy: 0x000075,
             purple: 0x911eb4, pink: 0xff69b4, brown: 0x9a6324,
             gray: 0x808080, white: 0xffffff, black: 0x111111
         };
@@ -109,6 +110,10 @@ class ThreeJsYarnRenderer {
             yellow: 0xffe119,
             green: 0x3cb44b,
             blue: 0x4363d8,
+            skyblue: 0x42d4f4,
+            steelblue: 0x509edb,
+            cadetblue: 0x66a9b8,
+            skyblue: 0x42d4f4,
             navy: 0x000075,
             purple: 0x911eb4,
             pink: 0xff69b4,
