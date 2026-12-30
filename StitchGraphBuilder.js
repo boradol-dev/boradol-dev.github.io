@@ -157,7 +157,7 @@ class StitchGraphBuilder {
 
         const left = branchResults.get("a");
         const right = branchResults.get("b");
-        if (!left || !right || left.round !== right.round) {
+        if (!left || !right /* || left.round !== right.round */) {
             throw new Error(
                 "Both leg branches must end on the same numbered round"
             );

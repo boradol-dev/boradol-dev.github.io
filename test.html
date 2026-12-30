@@ -11,12 +11,14 @@
     <script src="TopologyMeshBuilder.js"></script>
     <script src="StitchStuffingInflator.js"></script>
     
-    <!-- <script src="ThreeJsRenderer.js"></script> -->
+    <script src="ThreeJsRenderer.js"></script>
     <script src="ThreeJsMeshRenderer.js"></script>
     <script src="ThreeJsSvgRenderer.js"></script>
 
     <script src="three.min.js"></script>
     <script src="OrbitControls.js"></script>
+    <script src="OutlineEffect.js"></script>
+
     <script src="SVGRenderer.js"></script>
     <script src="Projector.js"></script>
 
@@ -36,7 +38,7 @@
             R5-R9: sc 24 = 24
             R10: (sc, dec, sc)*6 = 18
             R11: (sc, dec)*6 = 12
-            R11: dec 6 = 6
+            R12: dec 6 = 6
         `;
         // R1: ch 6, sk, sc 2, hdc 2, dc(5), hdc 2, sc 2 = 13
         // R1: CH 6, SK 1, SC 4, SC(3), SC 3, INC = 12
@@ -67,22 +69,25 @@
         const geometryBuilder = new StitchGeometryBuilder();
         const geometry = geometryBuilder.build(graph);
         // console.log(JSON.stringify(geometry, null, 2));
+        // console.log(geometry);
 
         const meshBuilder = new TopologyMeshBuilder();
         const mesh = meshBuilder.build(geometry);
         // console.log(JSON.stringify(mesh, null, 2));
+        // console.log(mesh);
 
         const stuffingInflator = new StitchStuffingInflator();
         const stuffedMesh = stuffingInflator.build(mesh);
+        // console.log(stuffedMesh);
 
-        // const renderer = new ThreeJsRenderer( document.getElementById( "viewer" ) );
-        // renderer.render(geometry);
+        const renderer = new ThreeJsRenderer( document.getElementById( "viewer" ) );
+        renderer.render(mesh);
 
-        const renderer = new ThreeJsMeshRenderer( document.getElementById( "viewer" ) );
-        renderer.render(stuffedMesh);
+        // const renderer = new ThreeJsMeshRenderer( document.getElementById( "viewer" ) );
+        // renderer.render(stuffedMesh);
 
-        const svgRenderer = new ThreeJsSvgRenderer( document.getElementById( "viewer2" ) );
-        svgRenderer.render(renderer.scene, renderer.camera);
+        // const svgRenderer = new ThreeJsSvgRenderer( document.getElementById( "viewer2" ) );
+        // svgRenderer.render(renderer.scene, renderer.camera);
     </script>
 </body>
 </html>

@@ -1,0 +1,4 @@
+{
+  "updatedAt": "2026-12-30T09:17:17.583Z",
+  "content": "아이스크림유령\n\n@part head\nR1: mr 6 = 6\nR2: inc 6 = 12\nR3: (sc, inc)*2 +[cone:b], (sc, inc)*2, (sc, inc)*2 +[cone:b]= 18\nR4: (sc, inc, sc)*6 = 24\nR5: (sc 3, inc)*6 = 30\nR6-R7: sc 30 = 30\nR8: sc 13 +[eye.png:a], sc 4 +[eye.png:b], sc 13 = 30\nR9-R10: sc 10 +[arm:a], sc 10 +[arm:b], sc 10 = 30\nR11: sc 10 +[floor:a], sc 10 +[floor:a], sc 10 +[floor:a] =  30\n@endpart\n\n@part floor\n@mount R4\nR1: mr 6 = 6\nR2: inc 6 = 12\nR3: (sc, inc)*6 = 18\nR4: (sc, inc, sc)*6 = 24\n@endpart\n\n@part cone\n@mount R9\nR1: [brown] mr 6 = 6\nR2: sc 6 = 6\nR3: (sc, inc)*3 = 9\nR4: sc 9 = 9\nR5: (sc 2, inc)*3 = 12\nR6: sc 12 = 12\nR7: (sc 3, inc)*3 = 15\nR8: (sc 4, inc)*3 = 18\nR9: sc 18 = 18\n@endpart\n\n@part arm\n@mount R2\nR1: mr 6 = 6\nR2: sc 6 = 6\n@endpart\n"
+}
